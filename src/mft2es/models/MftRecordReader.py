@@ -1,8 +1,9 @@
 """Guard native reads and retain errors hidden by native serialization."""
 
 from dataclasses import dataclass
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import io
+import re
 import struct
 import warnings
 
@@ -12,6 +13,7 @@ from mft import PyMftParser
 _ATTRIBUTE_TYPES = frozenset(range(0x10, 0x110, 0x10))
 _MAX_RECORD_SIZE = 64 * 1024
 _NATIVE_READ_WINDOW = 64 * 1024
+_EXTENSION_WARNING = "WARN  [mft::mft] Failed to read extension record "
 
 
 class _InvalidRecord(OSError):
@@ -34,42 +36,98 @@ class MftRecordReader:
         self._inspect_attributes = inspect_attributes
         self._detect_path_cycles = detect_path_cycles
         self._seen_records = None
+        self._warning_stack = ExitStack()
+        self._captured = None
         self.diagnostics = []
         position = stream.tell()
         try:
             stream.seek(0)
-            header = stream.read(32)
+            self._record_size = self._read_stride(stream)
         finally:
             stream.seek(position)
+
+    @staticmethod
+    def _read_stride(stream):
         # Both native iterators derive their stride from this header. An
         # incorrect stride can skip the same records in both streams, so their
         # counts would still match. A short header fails in the native opener.
-        self._record_size = 0
-        if len(header) == 32:
-            size = struct.unpack_from("<I", header, 28)[0]
-            usa_count = struct.unpack_from("<H", header, 6)[0]
-            # The USA has one sequence number and one replacement per 512
-            # bytes. Compare against the declared size, not the file length:
-            # a truncated final record is handled separately.
-            if (
-                not 512 <= size <= _MAX_RECORD_SIZE
-                or size & (size - 1)
-                or size != (usa_count - 1) * 512
-            ):
+        header = stream.read(32)
+        if len(header) < 32:
+            return 0
+        used, size = struct.unpack_from("<II", header, 24)
+        usa_count = struct.unpack_from("<H", header, 6)[0]
+        if (
+            not 512 <= size <= _MAX_RECORD_SIZE
+            or size & (size - 1)
+            or size != (usa_count - 1) * 512
+        ):
+            raise ValueError(
+                f"Invalid first MFT record size {size} bytes for USA count {usa_count}"
+            )
+
+        # A damaged size and USA count can agree with one another. Look for a
+        # complete second record on a smaller power-of-two boundary, excluding
+        # resident data in the first record. Never infer a stride from a magic
+        # string or a partial record at the end of a file.
+        candidate = size // 2
+        if candidate < max(used, 512):
+            return size
+        first = header + stream.read(size - len(header))
+        while candidate >= max(used, 512):
+            nested = first[candidate : 2 * candidate]
+            if MftRecordReader._is_file_record(nested, candidate):
+                # Slack may contain an older record. Prefer the declared
+                # stride if another complete record confirms it.
+                if MftRecordReader._is_file_record(stream.read(size), size):
+                    return size
                 raise ValueError(
-                    f"Invalid first MFT record size {size} bytes "
-                    f"for USA count {usa_count}"
+                    f"Invalid first MFT record size {size} bytes: "
+                    f"conflicting FILE record at byte offset {candidate}"
                 )
-            self._record_size = size
+            candidate //= 2
+        return size
+
+    @staticmethod
+    def _is_file_record(data, size):
+        if len(data) != size or data[:4] != b"FILE":
+            return False
+        offset, count = struct.unpack_from("<HH", data, 4)
+        attributes, _, used, allocated = struct.unpack_from("<HHII", data, 20)
+        if (
+            allocated != size
+            or count != size // 512 + 1
+            or offset < 42
+            or offset + count * 2 > attributes
+            or not attributes + 4 <= used <= size
+        ):
+            return False
+        marker = data[offset : offset + 2]
+        return all(data[end - 2 : end] == marker for end in range(512, size + 1, 512))
 
     @property
     def name(self):
         return self._stream.name
 
-    def begin_record(self):
-        """Reset before native next(), which may also read parent records."""
+    def next_record(self, entries):
+        """Own warning filters only for the native call that reads extensions."""
         self.diagnostics = []
         self._seen_records = set() if self._detect_path_cycles else None
+        self._captured = None
+        try:
+            with self._warning_stack:
+                return next(entries)
+        finally:
+            self._seen_records = None
+            for item in self._captured or ():
+                text = str(item.message)
+                if text.startswith(_EXTENSION_WARNING):
+                    diagnostic = ("attributes", text)
+                    if diagnostic not in self.diagnostics:
+                        self.diagnostics.append(diagnostic)
+                else:
+                    warnings.showwarning(
+                        item.message, item.category, item.filename, item.lineno
+                    )
 
     def read(self, size=-1):
         position = self._stream.tell()
@@ -98,6 +156,15 @@ class MftRecordReader:
                             self._attribute_errors(data, filter_inspector_warnings)
                         )
                     if self._seen_records is not None:
+                        # Only CSV follows extension references. Start recording
+                        # inside the read callback before native resolution.
+                        if filter_inspector_warnings and self._captured is None:
+                            self._captured = self._warning_stack.enter_context(
+                                warnings.catch_warnings(record=True)
+                            )
+                            warnings.filterwarnings(
+                                "always", re.escape(_EXTENSION_WARNING), UserWarning
+                            )
                         self._check_path(data, record_number)
             except OSError:
                 self._stream.seek(position)
@@ -188,7 +255,7 @@ class MftRecordReader:
             if (
                 usa_size < 2
                 or usa_offset + usa_size * 2 > len(data)
-                or (usa_size - 1) * 512 > len(data)
+                or (usa_size - 1) * 512 != len(data)
             ):
                 raise _InvalidRecord(
                     f"MFT record {record_number} has invalid USA bounds "
@@ -297,10 +364,8 @@ def native_records(entries, reader=None):
     """Remove callback frames on the owning thread before worker submission."""
     entries = iter(entries)
     while True:
-        if reader is not None:
-            reader.begin_record()
         try:
-            record = next(entries)
+            record = next(entries) if reader is None else reader.next_record(entries)
         except StopIteration:
             return
         except (_InvalidRecord, RuntimeError) as error:

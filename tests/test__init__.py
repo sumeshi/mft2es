@@ -10,24 +10,20 @@ from mft2es.views.Mft2esView import entry_point as m2e
 from mft2es.views.Mft2jsonView import entry_point as m2j
 
 # Fixed sample, mft 0.11.0: native JSON paired by EntryId with CSV FullPath.
-STANDARD_DIGEST = "fe746a51f2d6536b4a29372bb7b0699a7c2d907540c22d86d7cc1f85e37f3236"
+STANDARD_DIGEST = "2685b6656698fbfae9526831f4cb2adb17804991040061b5e38c1820db3669d5"
 TIMELINE_DIGEST = "fdbff3219395df0d99ac970c72484d34a0e9e526b225cbf13f1c71c5cf7bf097"
 
 
 def canonical_digest(records: list[dict], *, timeline: bool = False) -> str:
     """Check every field and record order without host paths or JSON key order."""
     checksum = sha256()
+    source = str(Path("tests/cache/MFT").resolve())
     for original in records:
         record = deepcopy(original)
-        if timeline:
-            assert record["log"]["file"]["path"] == str(
-                Path("tests/cache/MFT").resolve()
-            )
-            record["log"]["file"]["path"] = "MFT"
-            entry = record["windows"]["mft"]["record"]
-            entry["path"] = entry["path"].replace("\\", "/")
-        else:
-            record["path"] = record["path"].replace("\\", "/")
+        assert record["log"]["file"]["path"] == source
+        record["log"]["file"]["path"] = "MFT"
+        entry = record["windows"]["mft"]["record"] if timeline else record
+        entry["path"] = entry["path"].replace("\\", "/")
         checksum.update(
             json.dumps(
                 record, sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -90,7 +86,12 @@ def timeline_digest_example() -> dict:
 
 def test_native_sample_digest_keeps_record_order():
     records = [
-        {"attributes": {}, "path": "sample.txt", "number": number}
+        {
+            "attributes": {},
+            "path": "sample.txt",
+            "number": number,
+            "log": {"file": {"path": str(Path("tests/cache/MFT").resolve())}},
+        }
         for number in (1, 2)
     ]
     assert canonical_digest(records) != canonical_digest(list(reversed(records)))

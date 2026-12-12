@@ -439,47 +439,43 @@ def test_native_truncated_tail_cli_publishes_partial_and_exits_one(
 
 
 @pytest.mark.parametrize("multiprocess", [False, True])
-def test_native_non_utf8_path_is_json_safe_and_byte_identified(tmp_path, multiprocess):
+@pytest.mark.parametrize("timeline", [False, True])
+def test_native_non_utf8_path_is_json_safe_and_byte_identified(
+    tmp_path, multiprocess, timeline
+):
     if os.name != "posix":
         pytest.skip("POSIX byte filenames are required")
+    import orjson
+    from mft2es.models.ElasticsearchUtils import ElasticsearchUtils
+
     raw_directory = os.fsencode(tmp_path) + b"/input-\xff"
     os.mkdir(raw_directory)
     source = Path(os.fsdecode(raw_directory)) / "MFT"
     payload = synthetic_file_record(0, "first.txt")
     source.write_bytes(payload)
-    records = mft2json(str(source), multiprocess=multiprocess)
+    records = mft2json(str(source), timeline_mode=timeline, multiprocess=multiprocess)
     assert records
     assert all("\\udcff" in record["log"]["file"]["path"] for record in records)
-    assert all(
-        record["windows"]["mft"]["source"]["file_path_bytes_hex"]
-        == os.fsencode(str(source.resolve())).hex()
-        for record in records
-    )
-    import orjson
-
-    assert all(orjson.dumps(record) for record in records)
+    expected_bytes = os.fsencode(str(source.resolve())).hex()
+    for record in records:
+        if timeline:
+            assert (
+                record["windows"]["mft"]["source"]["file_path_bytes_hex"]
+                == expected_bytes
+            )
+        else:
+            assert record["log"]["file"]["path_bytes_hex"] == expected_bytes
+        assert orjson.dumps(record)
     assert source.read_bytes() == payload
-    standard_records = mft2json(
-        str(source), timeline_mode=False, multiprocess=multiprocess
-    )
-    assert standard_records
-    assert all("source" not in record for record in standard_records)
     literal = tmp_path / "input-\\udcff" / "MFT"
     literal.parent.mkdir()
     literal.write_bytes(payload)
-    literal_records = mft2json(str(literal))
+    literal_records = mft2json(str(literal), timeline_mode=timeline)
     assert (
         records[0]["log"]["file"]["path"] == literal_records[0]["log"]["file"]["path"]
     )
-    from mft2es.models.ElasticsearchUtils import ElasticsearchUtils
-
-    assert ElasticsearchUtils.calc_hash(
-        object.__new__(ElasticsearchUtils), records[0]
-    ) != (
-        ElasticsearchUtils.calc_hash(
-            object.__new__(ElasticsearchUtils), literal_records[0]
-        )
-    )
+    transport = object.__new__(ElasticsearchUtils)
+    assert transport.calc_hash(records[0]) != transport.calc_hash(literal_records[0])
 
 
 @pytest.mark.parametrize("output_format", ["json", "jsonl"])

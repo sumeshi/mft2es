@@ -60,3 +60,33 @@ def test_default_native_fixture_keeps_existing_counts(
     records = mft2json(str(path), timeline_mode=timeline, multiprocess=False)
 
     assert len(records) == expected_count
+
+
+@pytest.mark.parametrize("multiprocess", [False, True])
+def test_standard_mode_distinguishes_evidence_and_keeps_reimports_stable(
+    tmp_path, multiprocess
+):
+    from mft2es.models.ElasticsearchUtils import ElasticsearchUtils
+
+    first = FIXTURE["create_artifact"](tmp_path / "first")
+    second = FIXTURE["create_artifact"](tmp_path / "second")
+    assert first.read_bytes() == second.read_bytes()
+    transport = object.__new__(ElasticsearchUtils)
+
+    def read_ids(source, parallel):
+        records = mft2json(
+            str(source), timeline_mode=False, multiprocess=parallel, chunk_size=1
+        )
+        assert [record["path"] for record in records] == [
+            "first.txt",
+            "second-日本語.txt",
+        ]
+        assert all(
+            record["log"]["file"] == {"path": str(source.resolve())}
+            for record in records
+        )
+        return [transport.calc_hash(record) for record in records]
+
+    ids = read_ids(first, multiprocess)
+    assert len(set(ids + read_ids(second, multiprocess))) == 4
+    assert read_ids(first, False) == ids

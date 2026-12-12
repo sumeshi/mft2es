@@ -430,10 +430,9 @@ def test_json_and_es_preserve_the_same_absolute_evidence_path(
         presenter = Mft2esPresenter(path, is_quiet=True, timeline_mode=timeline)
         records = [record for chunk in presenter.mft2es() for record in chunk]
         assert records == exported
-        if timeline:
-            assert all(
-                record["log"]["file"]["path"] == str(source) for record in records
-            )
+        assert all(
+            record["log"]["file"]["path"] == str(source.resolve()) for record in records
+        )
 
 
 def test_cli_comma_separated_tags_reach_existing_argument(tmp_path, monkeypatch):

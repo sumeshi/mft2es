@@ -264,8 +264,12 @@ def process_standard_by_chunk(
     tags: TagsInput = None,
     diagnostics: Optional[List[dict]] = None,
     record_offset: int = 0,
+    *,
+    mft_file_path: str = "",
 ) -> List[dict]:
-    return _process_chunk(records, rows, "", False, tags, diagnostics, record_offset)
+    return _process_chunk(
+        records, rows, mft_file_path, False, tags, diagnostics, record_offset
+    )
 
 
 def process_timeline_by_chunk(
@@ -294,11 +298,7 @@ def _process_chunk(
     if len(records) != len(rows):
         raise RuntimeError("MFT JSON and CSV chunk lengths do not match")
     parsed_tags = parse_tags(tags)
-    display_path, path_bytes_hex = (
-        _display_filesystem_path(mft_file_path)
-        if timeline_mode
-        else (mft_file_path, None)
-    )
+    display_path, path_bytes_hex = _display_filesystem_path(mft_file_path)
     output = []
     # The reader preserves failed slots as exceptions. Never filter either stream
     # independently: the paired item must be discarded from both streams.
@@ -345,7 +345,15 @@ def _process_chunk(
                             "file_path_bytes_hex": path_bytes_hex
                         }
             else:
-                converted = [format_standard_record(record, filename, parsed_tags)]
+                standard = format_standard_record(record, filename, parsed_tags)
+                # The resolved evidence file distinguishes identical entries
+                # in different snapshots. "path" belongs to the NTFS entry.
+                if display_path:
+                    source = {"path": display_path}
+                    if path_bytes_hex is not None:
+                        source["path_bytes_hex"] = path_bytes_hex
+                    standard["log"] = {"file": source}
+                converted = [standard]
         except Exception as error:
             _record_pair_error(diagnostics, index, record_number, stage, error)
             continue

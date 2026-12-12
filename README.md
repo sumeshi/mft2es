@@ -143,8 +143,9 @@ TLS verification is enabled by default. For a private CA, use
 `ca_certs="/path/to/ca.pem"` in Python.
 
 If a Bulk response rejects individual documents with status 429, only those
-documents are retried, after 1, 2 and 4 seconds. Permanent errors and exhausted
-retries stop the import. Documents already indexed remain in Elasticsearch.
+documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
+retries stop the import before the next chunk is sent, even within one input
+batch. Documents already indexed remain in Elasticsearch.
 
 With `--multiprocess`, results stay in input order. If a worker exits
 unexpectedly, the command fails and preserves any previous JSON output.
@@ -182,11 +183,12 @@ result: list[dict] = mft2json("/path/to/your/$MFT")
 ```
 
 
-The first record sets the byte stride for the entire MFT. An invalid size
-or a size inconsistent with the update sequence array (USA) count stops
-extraction before any output is replaced. Out-of-bounds fixup references
-in an individual record cause partial extraction. Other readable records
-are preserved. A mismatched fixup marker alone does not discard a record.
+The first record sets the byte stride for the entire MFT. An invalid size,
+a conflicting record boundary or a size inconsistent with the update sequence
+array (USA) count stops extraction before any output is replaced. Incomplete
+USA coverage in a later record and missing extension records cause partial
+extraction. Other readable records are preserved. A mismatched fixup marker
+alone does not discard a record.
 
 ### Timeline Analysis
 
@@ -204,17 +206,21 @@ separators on every platform. Unresolved paths can start with `[Orphaned]`.
 Standard mode also reports corrected logical and physical file sizes and
 structured values for attributes such as `SecurityDescriptor`.
 
-Elasticsearch document IDs depend on the full document content. When
-reprocessing the same MFT, use a fresh index to avoid duplicate events
-and mapping conflicts with older output.
+Both modes now include the resolved input path in `log.file.path`. Identical
+entries from two different input paths get different Elasticsearch document
+IDs. Keep the input path and tags stable for repeat imports. When updating
+an existing collection, use a fresh index to avoid duplicate events and
+mapping conflicts with older output.
 
 ## Output Format Examples
 
 ### Standard Mode
 
 Attributes are grouped by type in arrays, including singletons.
-The top-level `path` is the representative path resolved by the parser; each
-FileName attribute retains its own name and parent reference.
+The top-level `path` is the representative path inside NTFS. Each FileName
+attribute retains its own name and parent reference. For input paths with
+undecodable bytes, Standard mode preserves the original bytes as hex in
+`log.file.path_bytes_hex`.
 Update readers and Elasticsearch queries from `attributes.FileName.data.path`
 to `path` (`path.keyword` for exact matches with the default mapping).
 
@@ -246,6 +252,11 @@ to `path` (`path.keyword` for exact matches with the default mapping).
     },
     "valid_fixup": true,
     "path": "$MFT",
+    "log": {
+      "file": {
+        "path": "/path/to/your/MFT"
+      }
+    },
     "attributes": {
       "StandardInformation": [{
         "header": {

@@ -53,6 +53,16 @@ def run_extra_cases(client, transport, new_index, stored_documents, document_id)
     with TemporaryDirectory() as directory:
         source = artifact["create_multi_attribute_artifact"](Path(directory))
         native = mft2json(str(source), timeline_mode=False, multiprocess=False)
+        other = artifact["create_multi_attribute_artifact"](Path(directory) / "other")
+        second = mft2json(str(other), timeline_mode=False, multiprocess=False)
+        assert native[0]["log"]["file"]["path"] == str(source.resolve())
+        assert second[0]["log"]["file"]["path"] == str(other.resolve())
+        snapshots = new_index("snapshots")
+        assert transport.bulk_indice(native + second, snapshots) == (2, [])
+        assert transport.bulk_indice(native, snapshots) == (1, [])
+        expected = {document_id(r): expected_source(r) for r in native + second}
+        assert len(expected) == 2
+        assert stored_documents(client, snapshots) == expected
     assert len(native) == 1 and native[0]["valid_fixup"] is True
     assert native[0]["path"] == "Long name.txt"
     attributes = native[0]["attributes"]
