@@ -244,7 +244,9 @@ def test_writer_failure_closes_generator_with_retained_traceback(
         writer.name = str(temp_path)
         return writer
 
-    monkeypatch.setattr(module, "NamedTemporaryFile", fail_temp_file)
+    monkeypatch.setattr(
+        "mft2es.presenters.SingleFileOutput.NamedTemporaryFile", fail_temp_file
+    )
     presenter = Mft2jsonPresenter(
         tmp_path / "input.mft", tmp_path / "output.jsonl", is_quiet=quiet,
         output_format=output_format,

@@ -1,12 +1,11 @@
 # coding: utf-8
-from argparse import BooleanOptionalAction
 from typing import List
 import os
 from pathlib import Path
-from multiprocessing import cpu_count
 import stat
 import sys
 
+from mft2es.models.MultiprocessingUtils import multiprocessing_message
 from mft2es.views.BaseView import BaseView
 from mft2es.models.Mft2es import PartialExtractionError
 from mft2es.presenters.Mft2esPresenter import Mft2esPresenter
@@ -21,11 +20,7 @@ class Mft2esView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
-        self.parser.add_argument(
-            "--ca-certs",
-            default=None,
-            help="Path to a CA certificate bundle for TLS verification.",
-        )
+        self._define_elasticsearch_options("mft2es")
         self.parser.add_argument(
             "mft_files",
             nargs="+",
@@ -34,41 +29,6 @@ class Mft2esView(BaseView):
                 "Input MFT files or directories. Files are identified by the "
                 "names MFT or $MFT."
             ),
-        )
-
-        self.parser.add_argument(
-            "--host", default="localhost", help="Elasticsearch host."
-        )
-        self.parser.add_argument(
-            "--port", default=9200, type=int, help="Elasticsearch port."
-        )
-        self.parser.add_argument("--index", default="mft2es", help="Elasticsearch index name.")
-        self.parser.add_argument(
-            "--scheme", default="http", help="Connection scheme (http or https)."
-        )
-        self.parser.add_argument(
-            "--pipeline", default="", help="Elasticsearch ingest pipeline to use."
-        )
-        self.parser.add_argument(
-            "--login",
-            default="",
-            help="Username for Elasticsearch authentication.",
-        )
-        self.parser.add_argument(
-            "--pwd",
-            default="",
-            help="Password for Elasticsearch authentication.",
-        )
-        self.parser.add_argument(
-            "--timeline",
-            action=BooleanOptionalAction,
-            default=True,
-            help="Use timeline records (default); --no-timeline selects Standard records.",
-        )
-        self.parser.add_argument(
-            "--no-verify-certs",
-            action="store_true",
-            help="Disable TLS certificate verification.",
         )
 
     def __list_mft_files(self, mft_files: List[str]):
@@ -148,7 +108,7 @@ class Mft2esView(BaseView):
         mft_files, had_invalid_input = self.__list_mft_files(self.args.mft_files)
 
         if self.args.multiprocess:
-            self.log(f"Multiprocessing enabled ({cpu_count()} workers).", self.args.quiet)
+            self.log(multiprocessing_message(), self.args.quiet)
 
         if self.args.timeline:
             self.log("Timeline analysis mode enabled", self.args.quiet)
@@ -163,21 +123,13 @@ class Mft2esView(BaseView):
             try:
                 Mft2esPresenter(
                     input_path=mft_file,
-                    host=self.args.host,
-                    ca_certs=self.args.ca_certs,
-                    port=self.args.port,
-                    index=self.args.index,
-                    scheme=self.args.scheme,
-                    pipeline=self.args.pipeline,
-                    login=self.args.login,
-                    pwd=self.args.pwd,
+                    **self._elasticsearch_options(),
                     is_quiet=self.args.quiet,
                     multiprocess=self.args.multiprocess,
                     chunk_size=int(self.args.size),
                     logger=self.log,
                     timeline_mode=self.args.timeline,
                     tags=self.args.tags,
-                    verify_certs=not self.args.no_verify_certs,
                 ).bulk_import()
             except (InputProcessingError, PartialExtractionError) as error:
                 print(f"Warning: failed to process {mft_file}: {error}", file=sys.stderr)

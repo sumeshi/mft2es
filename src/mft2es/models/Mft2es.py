@@ -11,9 +11,14 @@ from itertools import islice, zip_longest
 import orjson
 from mft import PyMftParser
 
+from .ExtractionUtils import PartialExtractionError  # noqa: F401 - public re-export
+from .ExtractionUtils import (
+    build_tags as _build_tags,
+    display_filesystem_path as _display_filesystem_path,
+    parse_tags,
+    validate_chunk_size,
+)
 from .MultiprocessingUtils import SafeMultiprocessingMixin
-from .MultiprocessingUtils import mp as mp
-from .MultiprocessingUtils import ordered_pool_results
 from .MftRecordReader import MftRecordReader, NativeRecord, native_records
 
 # Constants for timeline analysis
@@ -29,21 +34,6 @@ MACB_EVENT_TYPE_MAPPING = {
 TIMELINE_ATTRIBUTES = ["StandardInformation", "FileName"]
 TagsInput = Optional[Union[str, Sequence[str]]]
 logger = logging.getLogger(__name__)
-
-
-class PartialExtractionError(RuntimeError):
-    def __init__(self, diagnostics, records=None):
-        self.diagnostics = list(diagnostics)
-        self.records = records
-        super().__init__(
-            f"Partial extraction: {len(self.diagnostics)} failure(s); "
-            "output is incomplete."
-        )
-
-
-def validate_chunk_size(chunk_size: int) -> None:
-    if type(chunk_size) is not int or chunk_size <= 0:
-        raise ValueError("chunk_size must be greater than zero")
 
 
 def filename_from_csv_blob(blob: bytes, record_number: int) -> str:
@@ -63,19 +53,9 @@ def filename_from_csv_blob(blob: bytes, record_number: int) -> str:
     raise ValueError(f"CSV row for MFT record {record_number} was not found")
 
 
-def parse_tags(tags: TagsInput) -> List[str]:
-    if not tags:
-        return []
-    if isinstance(tags, str):
-        return [t.strip() for t in tags.split(",") if t.strip()]
-    if isinstance(tags, Sequence):
-        return [t.strip() for t in tags if t and t.strip()]
-    return []
-
-
 def build_tags(tags: TagsInput = None) -> List[str]:
     """Return the builtin MFT tag followed by unique user tags."""
-    return list(dict.fromkeys(["mft", *parse_tags(tags)]))
+    return _build_tags(tags, "mft")
 
 
 def generate_chunks(chunk_size: int, iterable: Iterable) -> Generator:
@@ -476,12 +456,8 @@ class Mft2es(SafeMultiprocessingMixin):
         self.diagnostics = []
         tasks = self._record_tasks(chunk_size, timeline_mode, tags)
         if multiprocess:
-            ctx = self.get_multiprocessing_context()
-            workers = max(1, self.get_cpu_count())
-            with ctx.Pool(workers) as pool:
-                for result in ordered_pool_results(
-                    pool, _mp_worker, tasks, workers * 2
-                ):
+            with self.process_results(_mp_worker, tasks) as results:
+                for result in results:
                     yield self._collect_result(result)
         else:
             for task in tasks:
@@ -515,15 +491,3 @@ class Mft2es(SafeMultiprocessingMixin):
             diagnostic["stage"],
             diagnostic["error"],
         )
-
-
-def _display_filesystem_path(value: str):
-    """Render an OS path for JSON and retain undecodable source bytes."""
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return (
-            value.encode("utf-8", "backslashreplace").decode("utf-8"),
-            os.fsencode(value).hex(),
-        )
-    return value, None

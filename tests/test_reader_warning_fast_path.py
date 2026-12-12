@@ -1,7 +1,10 @@
 """Keep native diagnostics while avoiding warning-filter changes on healthy reads."""
 
 import importlib
+from pathlib import Path
 import struct
+import subprocess
+import sys
 import warnings
 
 import orjson
@@ -9,7 +12,7 @@ import pytest
 from mft import PyMftParser
 
 from mft2es.models.MftRecordReader import MftRecordReader, native_records
-from test_zero_length_recovery import _record
+from test_zero_length_recovery import _numbers, _probe, _record
 
 
 def _read_json(source):
@@ -45,17 +48,59 @@ def test_healthy_inspection_does_not_change_warning_filters(
     assert source.read_bytes() == data
 
 
-@pytest.mark.parametrize("bad_field", ["offset", "count", "truncated"])
-def test_unknown_fixups_keep_warning_suppression_fallback(bad_field):
-    data = bytearray(_record(0, "unknown.txt"))
-    if bad_field == "offset":
-        struct.pack_into("<H", data, 4, len(data))
-    elif bad_field == "count":
-        struct.pack_into("<H", data, 6, 0)
-    else:
-        struct.pack_into("<H", data, 6, 4)
+@pytest.mark.parametrize("size", [0, 512, 2048, 0xFFFFFFFF])
+def test_untrusted_stride_fails_before_replacing_output(tmp_path, size):
+    source = tmp_path / "bad-stride-MFT"
+    data = bytearray(_record(0, "first.txt") + _record(1, "last.txt"))
+    struct.pack_into("<I", data, 28, size)
+    source.write_bytes(data)
+    output = tmp_path / "records.json"
+    output.write_bytes(b"previous output")
 
-    assert MftRecordReader._check_record(data, 0) is True
+    result = subprocess.run(
+        [
+            str(Path(sys.executable).with_name("mft2json")),
+            str(source),
+            "--no-timeline",
+            "--quiet",
+            "-o",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 1
+    assert "Invalid first MFT record size" in result.stderr
+    assert "PanicException" not in result.stderr
+    assert output.read_bytes() == b"previous output"
+    assert source.read_bytes() == data
+
+
+@pytest.mark.parametrize("size", [512, 1024, 2048, 4096])
+def test_native_stride_matches_fixup_coverage(tmp_path, size):
+    source = tmp_path / "valid-MFT"
+    source.write_bytes(_record(0, "first.txt", size) + _record(1, "last.txt", size))
+    result = _probe(source)
+    assert not result["partial"]
+    assert _numbers(result["records"]) == [0, 1]
+
+
+@pytest.mark.parametrize("offset,count", [(1024, 3), (1020, 3), (48, 0), (48, 4)])
+@pytest.mark.parametrize("multiprocess", [False, True])
+def test_invalid_fixup_bounds_recover_neighbors(tmp_path, offset, count, multiprocess):
+    middle = bytearray(_record(1, "unknown.txt"))
+    struct.pack_into("<HH", middle, 4, offset, count)
+    source = tmp_path / "invalid-USA-MFT"
+    payload = _record(0, "first.txt") + middle + _record(2, "last.txt")
+    source.write_bytes(payload)
+    result = _probe(source, multiprocess=multiprocess, chunk_size=1)
+    assert result["partial"]
+    assert _numbers(result["records"]) == [0, 2]
+    (diagnostic,) = result["diagnostics"]
+    assert diagnostic["stage"] == "parse" and diagnostic["record_index"] == 1
+    assert "MFT record 1 has invalid USA bounds" in diagnostic["error"]
+    assert source.read_bytes() == payload
 
 
 def test_fixup_mismatch_keeps_warning_suppression_fallback():

@@ -24,6 +24,7 @@ def mft2es(
     timeline_mode: bool = True,
     additional_tags: Optional[List[str]] = None,
     verify_certs: bool = True,
+    ca_certs: str | None = None,
 ) -> None:
     """Import Windows MFT records into Elasticsearch.
     Args:
@@ -66,6 +67,9 @@ def mft2es(
 
         verify_certs (bool, optional):
             Verify TLS certificates when connecting to Elasticsearch.
+
+        ca_certs (str, optional):
+            Path to a CA certificate bundle for TLS verification.
     """
 
     Mft2esPresenter(
@@ -83,6 +87,7 @@ def mft2es(
         timeline_mode=timeline_mode,
         tags=additional_tags,
         verify_certs=verify_certs,
+        ca_certs=ca_certs,
     ).bulk_import()
 
 

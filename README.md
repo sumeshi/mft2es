@@ -139,7 +139,15 @@ $ mft2es '/path/to/your/$MFT' --tags "WORKSTATION-1,DOMAIN-ABC" --index=host-ana
 ```
 
 TLS verification is enabled by default. For a private CA, use
-`--ca-certs /path/to/ca.pem`.
+`--ca-certs /path/to/ca.pem` on the command line or
+`ca_certs="/path/to/ca.pem"` in Python.
+
+If a Bulk response rejects individual documents with status 429, only those
+documents are retried, after 1, 2 and 4 seconds. Permanent errors and exhausted
+retries stop the import. Documents already indexed remain in Elasticsearch.
+
+With `--multiprocess`, results stay in input order. If a worker exits
+unexpectedly, the command fails and preserves any previous JSON output.
 
 
 ## Appendix
@@ -173,6 +181,12 @@ from mft2es import mft2json
 result: list[dict] = mft2json("/path/to/your/$MFT")
 ```
 
+
+The first record sets the byte stride for the entire MFT. An invalid size
+or a size inconsistent with the update sequence array (USA) count stops
+extraction before any output is replaced. Out-of-bounds fixup references
+in an individual record cause partial extraction. Other readable records
+are preserved. A mismatched fixup marker alone does not discard a record.
 
 ### Timeline Analysis
 

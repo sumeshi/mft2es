@@ -1,6 +1,6 @@
 import importlib
 import threading
-from multiprocessing.pool import ThreadPool
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -26,9 +26,6 @@ def test_parser_stays_on_owner_thread_with_bounded_ordered_work(monkeypatch, tim
                 assert threading.get_ident() == owner
                 yield str(i).encode()
 
-    class Context:
-        Pool = ThreadPool
-
     def worker(args):
         assert threading.get_ident() != owner
         j, c, path, mode, tags, offset = args
@@ -40,7 +37,10 @@ def test_parser_stays_on_owner_thread_with_bounded_ordered_work(monkeypatch, tim
     parser = module.Mft2es.__new__(module.Mft2es)
     parser.path = Path("unused")
     parser.parser = parser.csvparser = Parser()
-    monkeypatch.setattr(parser, "get_multiprocessing_context", lambda: Context())
+    monkeypatch.setattr(
+        "mft2es.models.MultiprocessingUtils.ProcessPoolExecutor",
+        lambda max_workers, mp_context: ThreadPoolExecutor(max_workers),
+    )
     monkeypatch.setattr(parser, "get_cpu_count", lambda: 2)
     monkeypatch.setattr(module, "_mp_worker", worker)
     batches = parser.gen_timeline_records(True, 2, timeline, ["test"])

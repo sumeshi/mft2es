@@ -36,10 +36,22 @@ class MftRecordReader:
             header = stream.read(32)
         finally:
             stream.seek(position)
-        # The native parser derives its stride from this same first header.
-        self._record_size = (
-            struct.unpack_from("<I", header, 28)[0] if len(header) == 32 else 0
-        )
+        # Both native iterators derive their stride from this header. An
+        # incorrect stride can skip the same records in both streams, so their
+        # counts would still match. A short header fails in the native opener.
+        self._record_size = 0
+        if len(header) == 32:
+            size = struct.unpack_from("<I", header, 28)[0]
+            usa_count = struct.unpack_from("<H", header, 6)[0]
+            # The USA has one sequence number and one replacement per 512
+            # bytes. Compare against the declared size, not the file length:
+            # a truncated final record is handled separately.
+            if size < 512 or size & (size - 1) or size != (usa_count - 1) * 512:
+                raise ValueError(
+                    f"Invalid first MFT record size {size} bytes "
+                    f"for USA count {usa_count}"
+                )
+            self._record_size = size
 
     @property
     def name(self):
@@ -166,14 +178,17 @@ class MftRecordReader:
         fixed = data
         if data[:4] == b"FILE":
             usa_offset, usa_size = struct.unpack_from("<HH", data, 4)
-            # Leave invalid/truncated fixup arrays to the native parser. For
-            # valid arrays, mirror its replacements even when the check fails.
+            # Reject unsafe slices before either the isolated parser or the
+            # main stream reads them. A mismatched marker is still readable.
             if (
-                usa_size < 1
+                usa_size < 2
                 or usa_offset + usa_size * 2 > len(data)
                 or (usa_size - 1) * 512 > len(data)
             ):
-                return True
+                raise OSError(
+                    f"MFT record {record_number} has invalid USA bounds "
+                    f"(offset {usa_offset}, count {usa_size}, size {len(data)})"
+                )
             fixed = bytearray(data)
             update_sequence = data[usa_offset : usa_offset + 2]
             # The isolated parser normalizes bytes 28:32. An unusual USA marker
