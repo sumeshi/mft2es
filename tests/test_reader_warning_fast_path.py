@@ -1,6 +1,7 @@
 """Keep native diagnostics while avoiding warning-filter changes on healthy reads."""
 
 import importlib
+import io
 from pathlib import Path
 import struct
 import subprocess
@@ -77,13 +78,18 @@ def test_untrusted_stride_fails_before_replacing_output(tmp_path, size):
     assert source.read_bytes() == data
 
 
-@pytest.mark.parametrize("size", [512, 1024, 2048, 4096])
+@pytest.mark.parametrize("size", [512, 1024, 2048, 4096, 65536])
 def test_native_stride_matches_fixup_coverage(tmp_path, size):
     source = tmp_path / "valid-MFT"
-    source.write_bytes(_record(0, "first.txt", size) + _record(1, "last.txt", size))
+    # Leave room for all 129 USA words when a record spans the whole read window.
+    offset = 312 if size == 65536 else None
+    source.write_bytes(
+        _record(0, "first.txt", size, offset) + _record(1, "last.txt", size, offset)
+    )
     result = _probe(source)
     assert not result["partial"]
     assert _numbers(result["records"]) == [0, 1]
+    assert [record["path"] for record in result["records"]] == ["first.txt", "last.txt"]
 
 
 @pytest.mark.parametrize("offset,count", [(1024, 3), (1020, 3), (48, 0), (48, 4)])
@@ -136,3 +142,39 @@ def test_usa_marker_changed_by_isolation_remains_suppressed(tmp_path):
         if "fixup bytes are not equal" in str(warning.message)
     ]
     assert source.read_bytes() == payload
+
+
+@pytest.mark.parametrize("multiprocess", [False, True])
+def test_record_errors_do_not_discard_a_read_ahead_window(tmp_path, multiprocess):
+    source = tmp_path / "MFT"
+    broken = {0, 63, 64, 128}
+    records = []
+    for number in range(130):
+        record = bytearray(_record(number, f"{number}.txt"))
+        if number in broken:
+            struct.pack_into("<H", record, 4, len(record))
+        records.append(record)
+    source.write_bytes(b"".join(records))
+    result = _probe(source, multiprocess=multiprocess, chunk_size=7)
+    assert result["partial"]
+    assert [item["record_index"] for item in result["diagnostics"]] == sorted(broken)
+    expected = [i for i in range(130) if i not in broken]
+    assert _numbers(result["records"]) == expected
+    assert [item["path"] for item in result["records"]] == [
+        f"{i}.txt" for i in expected
+    ]
+
+
+def test_file_read_errors_are_fatal():
+    class FailingStream(io.BytesIO):
+        def read(self, size=-1):
+            if self.tell() >= 1024:
+                raise OSError("disk read failed")
+            return super().read(size)
+
+    stream = FailingStream(_record(0, "first") + _record(1, "second"))
+    reader = MftRecordReader(stream)
+    records = native_records(PyMftParser(reader).entries_json(), reader)
+    assert orjson.loads(next(records))["header"]["record_number"] == 0
+    with pytest.raises(OSError, match="disk read failed"):
+        next(records)

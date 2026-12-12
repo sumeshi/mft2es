@@ -1,13 +1,12 @@
-mft 0.7.0 — MIT
+mft 0.11.0 — MIT
 
-License declaration: MIT classifier in the upstream Python project metadata.
-Source: https://github.com/omerbenamram/pymft-rs/blob/3266a8726a404947e799fd3e3c51042a8794f987/pyproject.toml
-Upstream author metadata: Omer Ben-Amram <omerbenamram@gmail.com>
+The upstream Python project declares MIT in its license field.
+https://github.com/omerbenamram/pymft-rs/blob/68c379722956a34e18b5805414f5d32c304e036a/pyproject.toml
+The upstream Cargo metadata lists Omer Ben-Amram <omerbenamram@gmail.com> as the author.
 
-The tagged source tree and installed wheel contain no license text or copyright
-notice. The standard MIT text below is supplied based on the upstream MIT
-declaration. The copyright line is the standard template, not an upstream
-notice; its placeholders have deliberately not been filled in.
+The tagged source and published wheels omit a license file and copyright
+notice. The standard MIT text below uses the upstream license declaration
+and retains the template placeholders for the year and copyright holders.
 
 Standard license: https://opensource.org/license/mit
 Text source: https://github.com/spdx/license-list-data/blob/main/text/MIT.txt

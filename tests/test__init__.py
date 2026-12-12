@@ -9,9 +9,9 @@ import pytest
 from mft2es.views.Mft2esView import entry_point as m2e
 from mft2es.views.Mft2jsonView import entry_point as m2j
 
-# Fixed sample, mft 0.7.0: all Standard attributes and unchanged Timeline fields.
-STANDARD_DIGEST = "4c79d805ae5d97d3613922b28c84e73fa8ce1f740fff3845eb6ee0573ea3b363"
-TIMELINE_DIGEST = "489ce05ab060b3f20822fb57176a13fe6093dce975f87bc1a5f902d840637d75"
+# Fixed sample, mft 0.11.0: native JSON paired by EntryId with CSV FullPath.
+STANDARD_DIGEST = "fe746a51f2d6536b4a29372bb7b0699a7c2d907540c22d86d7cc1f85e37f3236"
+TIMELINE_DIGEST = "fdbff3219395df0d99ac970c72484d34a0e9e526b225cbf13f1c71c5cf7bf097"
 
 
 def canonical_digest(records: list[dict], *, timeline: bool = False) -> str:
@@ -40,12 +40,19 @@ def canonical_digest(records: list[dict], *, timeline: bool = False) -> str:
 def assert_standard_content(path: str) -> None:
     records = json.loads(Path(path).read_bytes())
     assert len(records) == 13068
+    # The last CSV field of $BadClus is the stream name "$Bad".
+    assert records[8]["path"] == "$BadClus"
+    filename = records[4]["attributes"]["FileName"][0]["data"]
+    assert (filename["logical_size"], filename["physical_size"]) == (36000, 36864)
+    info = records[0]["attributes"]["StandardInformation"][0]["data"]
+    assert info["created"] == "2007-06-30T12:50:52.2523952Z"
     assert canonical_digest(records) == STANDARD_DIGEST
 
 
 def assert_timeline_content(path: str) -> None:
     records = json.loads(Path(path).read_bytes())
     assert len(records) == 126280
+    assert records[0]["@timestamp"] == "2007-06-30T12:50:52.2523952Z"
 
     expected_event_types = {
         "M": "modify",

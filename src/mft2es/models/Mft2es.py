@@ -36,20 +36,34 @@ TagsInput = Optional[Union[str, Sequence[str]]]
 logger = logging.getLogger(__name__)
 
 
-def filename_from_csv_blob(blob: bytes, record_number: int) -> str:
-    header = None
+def _csv_columns(rows):
+    """Read the schema from the first successful output, even after errors."""
+    for row in rows:
+        if isinstance(row, NativeRecord):
+            row = row.value
+        if isinstance(row, Exception):
+            continue
+        if row.startswith(b"Signature,"):
+            header = row.partition(b"\n")[0].decode("utf-8").strip().split(",")
+            return header.index("EntryId"), header.index("FullPath")
+        break
+    return None
+
+
+def filename_from_csv_blob(blob: bytes, record_number: int, columns=None) -> str:
     for row in csv.reader(io.StringIO(blob.decode("utf-8"), newline="")):
         if not row:
             continue
-        if "EntryId" in row and "FullPath" in row:
-            header = [field.strip() for field in row]
+        if row[0] == "Signature":
+            columns = row.index("EntryId"), row.index("FullPath")
             continue
-        entry_id_column = header.index("EntryId") if header else 1
-        full_path_column = header.index("FullPath") if header else -1
-        if len(row) > entry_id_column and row[entry_id_column].strip() == str(
+        # Direct callers can supply standalone mft 0.11 rows (30 fields)
+        # or the older short form with FullPath last.
+        entry_id, path = columns or (1, 21 if len(row) == 30 else -1)
+        if len(row) > max(entry_id, path) and row[entry_id].strip() == str(
             record_number
         ):
-            return row[full_path_column]
+            return row[path]
     raise ValueError(f"CSV row for MFT record {record_number} was not found")
 
 
@@ -268,7 +282,14 @@ def process_timeline_by_chunk(
 
 
 def _process_chunk(
-    records, rows, mft_file_path, timeline_mode, tags, diagnostics, record_offset
+    records,
+    rows,
+    mft_file_path,
+    timeline_mode,
+    tags,
+    diagnostics,
+    record_offset,
+    csv_columns=None,
 ):
     if len(records) != len(rows):
         raise RuntimeError("MFT JSON and CSV chunk lengths do not match")
@@ -279,7 +300,7 @@ def _process_chunk(
         else (mft_file_path, None)
     )
     output = []
-    # Native iterators can yield Exception objects. Never filter either stream
+    # The reader preserves failed slots as exceptions. Never filter either stream
     # independently: the paired item must be discarded from both streams.
     for index, (raw_record, row) in enumerate(zip(records, rows), record_offset):
         record_number = None
@@ -305,14 +326,13 @@ def _process_chunk(
         for stage, error in native_diagnostics:
             _record_pair_error(diagnostics, index, record_number, stage, error)
         # Decode JSON first so a CSV failure retains the known record number.
-        # Native error values must not be raised: adding tracebacks would form
-        # cycles through the input chunk and retain the thread-affine parsers.
+        # Raising a native error here would retain this chunk in its traceback.
         if isinstance(row, Exception):
             _record_pair_error(diagnostics, index, record_number, "parse", row)
             continue
         try:
             stage = "csv"
-            filename = filename_from_csv_blob(row, record_number)
+            filename = filename_from_csv_blob(row, record_number, csv_columns)
             stage = "normalize"
             if timeline_mode:
                 # Build all MACB records before publishing any from this record.
@@ -354,16 +374,18 @@ def _record_pair_error(diagnostics, index, record_number, stage, error):
 
 
 def _mp_worker(args):
-    json_chunk, csv_chunk, mft_file_path, timeline_mode, tags, record_offset = args
+    json_chunk, csv_chunk, path, timeline_mode, tags, record_offset, columns = args
     diagnostics = []
-    if timeline_mode:
-        records = process_timeline_by_chunk(
-            json_chunk, csv_chunk, mft_file_path, tags, diagnostics, record_offset
-        )
-    else:
-        records = process_standard_by_chunk(
-            json_chunk, csv_chunk, tags, diagnostics, record_offset
-        )
+    records = _process_chunk(
+        json_chunk,
+        csv_chunk,
+        path,
+        timeline_mode,
+        tags,
+        diagnostics,
+        record_offset,
+        columns,
+    )
     return records, diagnostics
 
 
@@ -390,8 +412,7 @@ class Mft2es(SafeMultiprocessingMixin):
             self.parser = PyMftParser(self._json_reader)
             self.csvparser = PyMftParser(self._csv_reader)
         except BaseException:
-            # Do not leave a thread-affine parser reachable from the exception's
-            # constructor frame until a later, possibly foreign-thread GC.
+            # Release the first parser even if the exception retains this frame.
             self.parser = None
             self.csvparser = None
             self.close()
@@ -418,7 +439,9 @@ class Mft2es(SafeMultiprocessingMixin):
         return records
 
     def _record_tasks(self, chunk_size, timeline_mode, tags):
-        # Both native streams are thread-affine and must advance together here.
+        # mft emits the CSV header once. Carry its column positions to every
+        # chunk so a worker can interpret headerless rows independently.
+        columns = None
         pairs = zip_longest(
             generate_chunks(
                 chunk_size,
@@ -436,6 +459,8 @@ class Mft2es(SafeMultiprocessingMixin):
         for chunk_index, (json_chunk, csv_chunk) in enumerate(pairs):
             if json_chunk is None or csv_chunk is None:
                 raise RuntimeError("MFT JSON and CSV record counts do not match")
+            if columns is None:
+                columns = _csv_columns(csv_chunk)
             yield (
                 json_chunk,
                 csv_chunk,
@@ -443,6 +468,7 @@ class Mft2es(SafeMultiprocessingMixin):
                 timeline_mode,
                 tags,
                 chunk_index * chunk_size,
+                columns,
             )
 
     def gen_timeline_records(

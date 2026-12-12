@@ -28,7 +28,8 @@ def test_parser_stays_on_owner_thread_with_bounded_ordered_work(monkeypatch, tim
 
     def worker(args):
         assert threading.get_ident() != owner
-        j, c, path, mode, tags, offset = args
+        j, c, path, mode, tags, offset, columns = args
+        assert columns is None
         assert mode == timeline
         assert tags == ["test"]
         assert offset == int(j[0])

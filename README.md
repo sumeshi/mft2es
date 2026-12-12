@@ -197,6 +197,17 @@ $ mft2es '/path/to/your/$MFT' --timeline --index=mft-timeline
 ```
 
 
+### Upgrading from mft 0.7 to 0.11
+
+The parser now preserves 100 ns timestamp precision and uses Windows path
+separators on every platform. Unresolved paths can start with `[Orphaned]`.
+Standard mode also reports corrected logical and physical file sizes and
+structured values for attributes such as `SecurityDescriptor`.
+
+Elasticsearch document IDs depend on the full document content. When
+reprocessing the same MFT, use a fresh index to avoid duplicate events
+and mapping conflicts with older output.
+
 ## Output Format Examples
 
 ### Standard Mode
@@ -219,12 +230,12 @@ to `path` (`path.keyword` for exact matches with the default mapping).
       ],
       "usa_offset": 48,
       "usa_size": 3,
-      "metadata_transaction_journal": 172848302,
+      "metadata_transaction_journal": 77648146,
       "sequence": 1,
       "hard_link_count": 1,
       "first_attribute_record_offset": 56,
       "flags": "ALLOCATED",
-      "used_entry_size": 416,
+      "used_entry_size": 424,
       "total_entry_size": 1024,
       "base_reference": {
         "entry": 0,
@@ -233,6 +244,7 @@ to `path` (`path.keyword` for exact matches with the default mapping).
       "first_attribute_id": 6,
       "record_number": 0
     },
+    "valid_fixup": true,
     "path": "$MFT",
     "attributes": {
       "StandardInformation": [{
@@ -241,19 +253,22 @@ to `path` (`path.keyword` for exact matches with the default mapping).
           "record_length": 96,
           "form_code": 0,
           "residential_header": {
-            "index_flag": 0
+            "data_size": 72,
+            "index_flag": 0,
+            "padding": 0
           },
           "name_size": 0,
           "name_offset": null,
           "data_flags": "(empty)",
           "instance": 0,
-          "name": ""
+          "name": "",
+          "start_offset": 56
         },
         "data": {
-          "created": "2019-03-11T16:42:33.593750Z",
-          "modified": "2019-03-11T16:42:33.593750Z",
-          "mft_modified": "2019-03-11T16:42:33.593750Z",
-          "accessed": "2019-03-11T16:42:33.593750Z",
+          "created": "2007-06-30T12:50:52.2523952Z",
+          "modified": "2007-06-30T12:50:52.2523952Z",
+          "mft_modified": "2007-06-30T12:50:52.2523952Z",
+          "accessed": "2007-06-30T12:50:52.2523952Z",
           "file_flags": "FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM",
           "max_version": 0,
           "version": 0,
@@ -270,23 +285,26 @@ to `path` (`path.keyword` for exact matches with the default mapping).
           "record_length": 104,
           "form_code": 0,
           "residential_header": {
-            "index_flag": 1
+            "data_size": 74,
+            "index_flag": 1,
+            "padding": 0
           },
           "name_size": 0,
           "name_offset": null,
           "data_flags": "(empty)",
           "instance": 3,
-          "name": ""
+          "name": "",
+          "start_offset": 152
         },
         "data": {
           "parent": {
             "entry": 5,
             "sequence": 5
           },
-          "created": "2019-03-11T16:42:33.593750Z",
-          "modified": "2019-03-11T16:42:33.593750Z",
-          "mft_modified": "2019-03-11T16:42:33.593750Z",
-          "accessed": "2019-03-11T16:42:33.593750Z",
+          "created": "2007-06-30T12:50:52.2523952Z",
+          "modified": "2007-06-30T12:50:52.2523952Z",
+          "mft_modified": "2007-06-30T12:50:52.2523952Z",
+          "accessed": "2007-06-30T12:50:52.2523952Z",
           "logical_size": 16384,
           "physical_size": 16384,
           "flags": "FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM",
@@ -299,51 +317,83 @@ to `path` (`path.keyword` for exact matches with the default mapping).
       "DATA": [{
         "header": {
           "type_code": "DATA",
-          "record_length": 72,
+          "record_length": 88,
           "form_code": 1,
           "residential_header": {
             "vnc_first": 0,
             "vnc_last": "0x198f",
             "unit_compression_size": 0,
-            "allocated_length": 62390272,
-            "file_size": 62390272,
-            "valid_data_length": 62390272,
+            "allocated_length": 13402112,
+            "file_size": 13402112,
+            "valid_data_length": 13402112,
             "total_allocated": null
           },
           "name_size": 0,
           "name_offset": null,
           "data_flags": "(empty)",
           "instance": 1,
-          "name": ""
+          "name": "",
+          "start_offset": 256
         },
-        "data": null
+        "data": {
+          "data_runs": [
+            {
+              "lcn_offset": 205374,
+              "lcn_length": 4536,
+              "run_type": "Standard"
+            },
+            {
+              "lcn_offset": 261023,
+              "lcn_length": 1288,
+              "run_type": "Standard"
+            },
+            {
+              "lcn_offset": 230736,
+              "lcn_length": 336,
+              "run_type": "Standard"
+            },
+            {
+              "lcn_offset": 399772,
+              "lcn_length": 384,
+              "run_type": "Standard"
+            }
+          ]
+        }
       }],
       "BITMAP": [{
         "header": {
           "type_code": "BITMAP",
-          "record_length": 80,
+          "record_length": 72,
           "form_code": 1,
           "residential_header": {
             "vnc_first": 0,
             "vnc_last": 0,
             "unit_compression_size": 0,
-            "allocated_length": 12288,
-            "file_size": 8200,
-            "valid_data_length": 8200,
+            "allocated_length": 2048,
+            "file_size": 1640,
+            "valid_data_length": 1640,
             "total_allocated": null
           },
           "name_size": 0,
           "name_offset": null,
           "data_flags": "(empty)",
           "instance": 5,
-          "name": ""
+          "name": "",
+          "start_offset": 344
         },
-        "data": null
+        "data": {
+          "data_runs": [
+            {
+              "lcn_offset": 205373,
+              "lcn_length": 1,
+              "run_type": "Standard"
+            }
+          ]
+        }
       }]
     },
     "tags": ["mft", "WORKSTATION-1", "DOMAIN-ABC"]
-  },
-  ...
+  }
 ]
 ```
 
@@ -354,7 +404,7 @@ Timeline `event.type`: M → `modify`, A → `access`, C → `change`, B → `cr
 ```json
 [
   {
-    "@timestamp": "2007-06-30T12:50:52.252395Z",
+    "@timestamp": "2007-06-30T12:50:52.2523952Z",
     "event": {
       "action": "mft-standardinformation-m",
       "category": [
@@ -404,13 +454,16 @@ Timeline `event.type`: M → `modify`, A → `access`, C → `change`, B → `cr
             "record_length": 96,
             "form_code": 0,
             "residential_header": {
-              "index_flag": 0
+              "data_size": 72,
+              "index_flag": 0,
+              "padding": 0
             },
             "name_size": 0,
             "name_offset": null,
             "data_flags": "(empty)",
             "instance": 0,
-            "name": ""
+            "name": "",
+            "start_offset": 56
           },
           "data": {
             "file_flags": "FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM",
@@ -422,7 +475,8 @@ Timeline `event.type`: M → `modify`, A → `access`, C → `change`, B → `cr
             "quota": 0,
             "usn": 0
           }
-        }
+        },
+        "valid_fixup": true
       }
     },
     "log": {
@@ -433,8 +487,7 @@ Timeline `event.type`: M → `modify`, A → `access`, C → `change`, B → `cr
     "tags": [
       "mft"
     ]
-  },
-  ...
+  }
 ]
 ```
 
@@ -508,8 +561,8 @@ These libraries remain under their original licenses.
 ### MIT
 
 - [mft / pymft-rs](https://github.com/omerbenamram/pymft-rs) — licensed under the MIT License.
-  - Bundled version: `mft==0.7.0`
-  - License text: https://github.com/omerbenamram/pymft-rs/blob/master/pyproject.toml
+  - Bundled version: `mft==0.11.0`
+  - [License declaration](https://github.com/omerbenamram/pymft-rs/blob/68c379722956a34e18b5805414f5d32c304e036a/pyproject.toml) and [bundled MIT text](LICENSES/mft-0.11.0.txt)
 
 - [urllib3](https://github.com/urllib3/urllib3) — licensed under the MIT License.
   - Bundled version: `urllib3==2.8.0`

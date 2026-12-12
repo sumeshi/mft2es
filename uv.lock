@@ -344,14 +344,22 @@ wheels = [
 
 [[package]]
 name = "mft"
-version = "0.7.0"
+version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d5/4a/83f4ddb5055160d1d3f0dd30fe547be3e603c832ee21c9f59b4be6ad389e/mft-0.7.0.tar.gz", hash = "sha256:9ad92666ac360a23af70046bd569fa49ddd931ab534803f554f877e99ff30b6a", size = 1255786, upload-time = "2025-12-23T21:31:23.858Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ef/4f/574b92f99d5eaeaae3f82d4f8e747440973822edbfa3ad3c89b8bafd1359/mft-0.11.0.tar.gz", hash = "sha256:15e19cac50f37f85dab7a0b0e5d26e8b4ba441f5b4bdc6aa8a57b2e593139a51", size = 1307460, upload-time = "2026-12-05T18:47:40.102Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/20/7d/075bd2b0e9118aba47412c03115ffc4b8af057b03e8ef03125989023c0b6/mft-0.7.0-cp37-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:5fa1f2c4ce562b2a0536024407b06dfe7d7e7bf120c58d6c0a1b6f540058e9a2", size = 792596, upload-time = "2025-12-23T21:31:18.423Z" },
-    { url = "https://files.pythonhosted.org/packages/4e/67/092ba7a58cf9e4e7ec73e7210ddbe5da1340fcbbedd8569d647790ca66c2/mft-0.7.0-cp37-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:0b5634e8c4d0e6225d2137cf254d70c08d384380302ae76036929e189699f304", size = 369399, upload-time = "2025-12-23T21:31:19.982Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/be/40bb1bb783e1440cfe200da65be7335e93be51ba3a6fdfc97f90036579d1/mft-0.7.0-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:0e6fd8c7c1aacc98438920ac4c5c564048db14b4022e00c53fd5339ae58b872a", size = 447410, upload-time = "2025-12-23T21:31:20.989Z" },
-    { url = "https://files.pythonhosted.org/packages/94/cf/0225d5cb9f56079da7f86a87d3e6a95fe1f5701638e37edeef7e81cf07c4/mft-0.7.0-cp37-abi3-win_amd64.whl", hash = "sha256:4fac937d8148a0d8b62bb042bf1cdb0064301234c60764bb24398f426798359a", size = 277370, upload-time = "2025-12-23T21:31:22.559Z" },
+    { url = "https://files.pythonhosted.org/packages/63/26/e4da9db82f1e4daf57d1b70d0ad78466b89e08b62768a3c04982c1dee5c4/mft-0.11.0-cp310-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:cdae37935c7471011ee298144f28fa2e6bc958274ff1c13190685ebaa762a2e7", size = 1131524, upload-time = "2026-12-05T18:47:26.42Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/3f/9ee1842facf71e2f615765cd4f2764278f4db25cca5c585b0f79face8b46/mft-0.11.0-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:28c30f767f8ab5be2e76a554042163d79f314b582ef5f3323c44c109767bc22b", size = 534704, upload-time = "2026-12-05T18:47:27.579Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/3d/221f05e41aae973f2937266c283f826a3827b2aab2b704a9f03fbcb151bc/mft-0.11.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:c4b982292a6d97a44b4c0948e6ae263b169945bff1000318c20e7b18e373b530", size = 647243, upload-time = "2026-12-05T18:47:28.626Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/e7/aba8b52e2e35b2c0b6b440cd9dfe6f9b7135609587630c05a998040d8b86/mft-0.11.0-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:a87b0f9b794f9b0b9844f74dcdd6f94bb75acab202fd2a0e4a8509d99b4f235f", size = 533451, upload-time = "2026-12-05T18:47:29.921Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/d9/5079b8b6d5a5a37fce1dc0804cb76e59c7c2ce5dc2a9ffde56653c892ab9/mft-0.11.0-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:a9da7f9bc1da3b01b76014c017d27c8659be9b48fe1305b2a960775a001f606e", size = 561202, upload-time = "2026-12-05T18:47:31.295Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/b1/755b9ce6497711d63374c9f2a81b644113c34f29f4f3feaf410688ac8818/mft-0.11.0-cp310-abi3-win_amd64.whl", hash = "sha256:0234eb770e9ff360e9c3e4db11aa1e01fa202538f5ee3aefa147a8d8356a358e", size = 461144, upload-time = "2026-12-05T18:47:32.274Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/e2/b4da9f118a1ea2be4cb6403c4251e8d9ea192ad45956f755c138f0e43ec8/mft-0.11.0-cp314-cp314t-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:972e63bc00c0c2dd9bbe57a11840020b958beb79cb6b26b04d3d8d2a5194235a", size = 1117118, upload-time = "2026-12-05T18:47:33.236Z" },
+    { url = "https://files.pythonhosted.org/packages/66/7b/185575ff09abcd2ce9d772a80e3ecb7070fc0920de8bfa1c9f3655f964d8/mft-0.11.0-cp314-cp314t-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:3acb7576878ce0d2a0a12d1736e4b72ba2d7b81df7a5654a50e921e883f3d2f8", size = 527670, upload-time = "2026-12-05T18:47:34.547Z" },
+    { url = "https://files.pythonhosted.org/packages/46/a5/8448cc6f86ac9b4b59f8c727f00b5ec2baafa1dfddded1f96387778a82d1/mft-0.11.0-cp314-cp314t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:8bfc61dbc53b94e25790368939f42c69d96dfbd804237d767d062eef288a3bc4", size = 635344, upload-time = "2026-12-05T18:47:35.857Z" },
+    { url = "https://files.pythonhosted.org/packages/53/01/ceb0dc9ecb227d88d305311869f41f5c32c9c636455f54ac0709ac404bdf/mft-0.11.0-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:7134577c6eadad288ab3ff7b57a3efed91ed9cf60e5bdcffefe71187c51fa205", size = 526001, upload-time = "2026-12-05T18:47:36.789Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/cd/62793a4765cfe8cc313cb79c4fbb57955cd1f2c5eb22fa8d7c9b5894b6af/mft-0.11.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:f72bc7dacadd0b354bf2e0f99dfa5557c2dabba4597f397efd3bfa14a9ca8b9f", size = 552172, upload-time = "2026-12-05T18:47:38.135Z" },
+    { url = "https://files.pythonhosted.org/packages/74/93/d9ba7d2e7e65f2b16ce0e12b41c272c78c18e6eb0595c919c4c37eb7374e/mft-0.11.0-cp314-cp314t-win_amd64.whl", hash = "sha256:32c14bb99a1fd91d87733bf8ce3b07103c6655dfb1d3b83bf7ed0f8c7bd3ab1a", size = 447898, upload-time = "2026-12-05T18:47:39.122Z" },
 ]
 
 [[package]]
@@ -379,7 +387,7 @@ dev = [
 requires-dist = [
     { name = "certifi", specifier = ">=2026.11.20" },
     { name = "elasticsearch", specifier = "==9.6.1" },
-    { name = "mft", specifier = "==0.7.0" },
+    { name = "mft", specifier = "==0.11.0" },
     { name = "orjson", specifier = "==3.13.0" },
     { name = "tqdm", specifier = ">=4.70.1" },
     { name = "urllib3", specifier = ">=2.8.0" },

@@ -15,8 +15,7 @@ dependencies = [
     "orjson==3.13.0",
     "tqdm>=4.70.1",
     "urllib3>=2.8.0",
-    # Newer bindings change record output and error recovery.
-    "mft==0.7.0",
+    "mft==0.11.0",
 ]
 
 [build-system]

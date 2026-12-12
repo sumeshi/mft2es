@@ -105,18 +105,19 @@ def test_native_csv_uses_signature_then_entry_id_and_full_path(names):
         for blob in blobs
     ]
     assert rows[0][0][0:2] == ["Signature", "EntryId"]
-    assert rows[0][0][-1] == "FullPath"
+    path_column = rows[0][0].index("FullPath")
+    assert rows[0][0][-1] == "AlternateDataStreams"
     for index, (record, blob, blob_rows) in enumerate(zip(records, blobs, rows)):
         row = blob_rows[-1]
         assert row[0] == "FILE"
         # Native JSON and CSV use the physical entry index, not header bytes 44–47.
         assert record["header"]["record_number"] == index
         assert row[1] == str(index)
-        assert filename_from_csv_blob(blob, index) == row[-1]
+        assert filename_from_csv_blob(blob, index) == row[path_column]
         if names:
-            assert row[-1].endswith(names[index])
+            assert row[path_column].endswith(names[index])
         else:
-            assert row[-1] == ""
+            assert row[path_column] == ""
 
 
 @pytest.mark.parametrize("timeline", [False, True])
@@ -132,12 +133,6 @@ def test_native_pairing_survives_one_record_chunks(
             for number, name in zip((123, 456), names)
         )
     )
-    with source.open("rb") as stream:
-        csv_parser = PyMftParser(stream)
-        expected_paths = [
-            list(csv.reader(io.StringIO(blob.decode("utf-8"), newline="")))[-1][-1]
-            for blob in csv_parser.entries_csv()
-        ]
     parser = Mft2es(source)
     monkeypatch.setattr(parser, "get_cpu_count", lambda: 2)
     try:
@@ -154,13 +149,12 @@ def test_native_pairing_survives_one_record_chunks(
             0
         ] * 4 + [1] * 4
         assert [record["windows"]["mft"]["record"]["path"] for record in records] == [
-            expected_paths[0]
-        ] * 4 + [expected_paths[1]] * 4
+            names[0]
+        ] * 4 + [names[1]] * 4
     else:
         assert len(records) == 2
         assert [record["header"]["record_number"] for record in records] == [0, 1]
-        assert [record["path"] for record in records] == expected_paths
-    assert all(path.endswith(name) for path, name in zip(expected_paths, names))
+        assert [record["path"] for record in records] == names
 
 
 @pytest.fixture
@@ -525,3 +519,31 @@ def test_native_non_utf8_path_cli_commits_json(output_format, tmp_path):
     assert records
     assert all("\\udcff" in record["log"]["file"]["path"] for record in records)
     assert source.read_bytes() == payload
+
+
+@pytest.mark.parametrize("multiprocess", [False, True])
+def test_csv_header_after_failed_record_applies_to_later_chunks(tmp_path, multiprocess):
+    class Parser:
+        def entries_json(self):
+            yield RuntimeError("bad record")
+            for number in (1, 2):
+                yield json.dumps(
+                    {"header": {"record_number": number}, "attributes": []}
+                )
+
+        def entries_csv(self):
+            yield RuntimeError("bad record")
+            yield b"Signature,EntryId,FullPath,AlternateDataStreams\nFILE,1,first,ads1\n"
+            yield b'FILE,2,"last, file",ads2\n'
+
+    parser = Mft2es.__new__(Mft2es)
+    parser.path = tmp_path / "MFT"
+    parser._display_path = str(parser.path)
+    parser.parser = parser.csvparser = Parser()
+    parser.get_cpu_count = lambda: 2
+    chunks = parser.gen_timeline_records(multiprocess, 1, timeline_mode=False)
+    assert [record["path"] for chunk in chunks for record in chunk] == [
+        "first",
+        "last, file",
+    ]
+    assert [error["record_index"] for error in parser.diagnostics] == [0]

@@ -20,8 +20,8 @@
   "fallbacks": [
     {
       "distribution": "mft",
-      "version": "0.7.0",
-      "path": "LICENSES/mft-0.7.0.txt"
+      "version": "0.11.0",
+      "path": "LICENSES/mft-0.11.0.txt"
     }
   ]
 }

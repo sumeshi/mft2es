@@ -8,8 +8,14 @@ import warnings
 
 from mft import PyMftParser
 
-# Attribute types recognized by mft-rs 0.7.0. Unknown headers remain native errors.
-_ATTRIBUTE_TYPES = frozenset(range(0x10, 0xF0, 0x10)) | {0x100}
+# Attribute types recognized by mft-rs 0.11.0. Unknown headers remain native errors.
+_ATTRIBUTE_TYPES = frozenset(range(0x10, 0x110, 0x10))
+_MAX_RECORD_SIZE = 64 * 1024
+_NATIVE_READ_WINDOW = 64 * 1024
+
+
+class _InvalidRecord(OSError):
+    """A rejected physical record, distinct from a failed file read."""
 
 
 @dataclass(frozen=True)
@@ -28,7 +34,6 @@ class MftRecordReader:
         self._inspect_attributes = inspect_attributes
         self._detect_path_cycles = detect_path_cycles
         self._seen_records = None
-        self._path_preflight_done = False
         self.diagnostics = []
         position = stream.tell()
         try:
@@ -46,7 +51,11 @@ class MftRecordReader:
             # The USA has one sequence number and one replacement per 512
             # bytes. Compare against the declared size, not the file length:
             # a truncated final record is handled separately.
-            if size < 512 or size & (size - 1) or size != (usa_count - 1) * 512:
+            if (
+                not 512 <= size <= _MAX_RECORD_SIZE
+                or size & (size - 1)
+                or size != (usa_count - 1) * 512
+            ):
                 raise ValueError(
                     f"Invalid first MFT record size {size} bytes "
                     f"for USA count {usa_count}"
@@ -61,43 +70,39 @@ class MftRecordReader:
         """Reset before native next(), which may also read parent records."""
         self.diagnostics = []
         self._seen_records = set() if self._detect_path_cycles else None
-        self._path_preflight_done = False
 
     def read(self, size=-1):
         position = self._stream.tell()
-        data = self._stream.read(size)
-        if (
-            self._record_size
-            and size == self._record_size
-            and len(data) == self._record_size
-            and position % self._record_size == 0
-        ):
-            record_number = position // self._record_size
+        stride = self._record_size
+        if not stride or size <= 0:
+            return self._stream.read(size)
+
+        # mft 0.11 fetches up to 64 KiB, even when opening just the header.
+        # Never let the binding cache a later record before its checks run.
+        # Leave the rest of entry 0 for the first next(), so even a damaged
+        # first attribute can be reported without losing subsequent entries.
+        if position == 0 and size == _NATIVE_READ_WINDOW:
+            return self._stream.read(48)
+        record_number, offset = divmod(position, stride)
+        if size < stride - offset:
+            return self._stream.read(size)
+        if offset:
+            self._stream.seek(position - offset)
+        data = self._stream.read(stride)
+        if len(data) == stride:
             try:
-                # CSV resolves one linear parent chain per next(). Re-reading
-                # FILE/BAAD in that chain is a cycle. ZERO entries skipped by
-                # the iterator can be read again as parents without recursion.
-                if self._seen_records is not None and data[:4] in (b"FILE", b"BAAD"):
-                    if record_number in self._seen_records:
-                        self._raise_path_cycle(record_number)
-                    self._seen_records.add(record_number)
-                    if len(self._seen_records) >= 32 and not self._path_preflight_done:
-                        self._path_preflight_done = True
-                        cycle = self._find_parent_cycle(data, record_number)
-                        if cycle is not None:
-                            self._raise_path_cycle(cycle)
-                suppress_fixup_warning = self._check_record(data, record_number)
-                if self._inspect_attributes and data[:4] in (b"FILE", b"BAAD"):
-                    self.diagnostics.extend(
-                        self._attribute_errors(data, suppress_fixup_warning)
-                    )
+                filter_inspector_warnings = self._check_record(data, record_number)
+                if data[:4] in (b"FILE", b"BAAD"):
+                    if self._inspect_attributes:
+                        self.diagnostics.extend(
+                            self._attribute_errors(data, filter_inspector_warnings)
+                        )
+                    if self._seen_records is not None:
+                        self._check_path(data, record_number)
             except OSError:
-                # Native get_entry advances its expected position only after a
-                # successful read. Restore this position on rejection as well,
-                # including when a CSV path lookup re-reads a damaged parent.
                 self._stream.seek(position)
                 raise
-        return data
+        return data[offset:]
 
     def seek(self, offset, whence=io.SEEK_SET):
         return self._stream.seek(offset, whence)
@@ -105,42 +110,42 @@ class MftRecordReader:
     def tell(self):
         return self._stream.tell()
 
-    def _raise_path_cycle(self, record_number):
-        message = f"MFT parent reference cycle at record {record_number}"
-        self.diagnostics.append(("path", f"OSError: {message}"))
-        raise OSError(message)
+    def _check_path(self, data, record_number):
+        # The native resolver now cuts cycles itself. Signal partial results
+        # without replacing its path. Extension lookups can legitimately
+        # reread a record, so verify that the parent links really loop.
+        base = int.from_bytes(data[32:38], "little")
+        if record_number in self._seen_records or (base and base == record_number):
+            cycle = self._find_parent_cycle(data, record_number)
+            if cycle is not None:
+                self.diagnostics.append(
+                    ("path", f"MFT parent reference cycle at record {cycle}")
+                )
+                self._seen_records = None
+                return
+        self._seen_records.add(record_number)
 
     def _find_parent_cycle(self, data, record_number):
-        # Short paths keep the exact native read/cache behavior. Before native
-        # recursion grows deep, walk the remaining references iteratively once
-        # for this CSV result. No full-file index or unbounded cache is built.
         position = self._stream.tell()
         try:
             self._stream.seek(0, io.SEEK_END)
             entry_count = self._stream.tell() // self._record_size
-            seen = self._seen_records.copy()
-            seen.remove(record_number)
+            seen = set()
             while 0 <= record_number < entry_count:
-                if record_number in seen:
-                    return record_number
                 seen.add(record_number)
                 if len(data) != self._record_size or data[:4] not in (b"FILE", b"BAAD"):
                     return None
                 try:
-                    suppress_fixup_warning = self._check_record(data, record_number)
-                    entry = self._isolated_entry(data, suppress_fixup_warning)
+                    filter_inspector_warnings = self._check_record(data, record_number)
+                    entry = self._isolated_entry(data, filter_inspector_warnings)
+                    names = [
+                        attribute.attribute_content
+                        for attribute in entry.attributes()
+                        if attribute.type_code == 0x30
+                    ]
                 except (OSError, RuntimeError):
-                    # Native get_entry will handle an unreadable parent itself.
+                    # The JSON inspector reports unreadable records/attributes.
                     return None
-                if isinstance(entry, Exception):
-                    return None
-                names = [
-                    attribute.attribute_content
-                    for attribute in entry.attributes()
-                    if not isinstance(attribute, Exception)
-                    and attribute.type_code == 0x30
-                ]
-                names = [name for name in names if name is not None]
                 best_name = next(
                     (
                         name
@@ -171,10 +176,10 @@ class MftRecordReader:
 
     @staticmethod
     def _check_record(data, record_number):
-        """Validate lengths and report whether isolated fixups may warn."""
+        """Validate lengths and flag records needing isolated warning filters."""
         if data[:4] not in (b"FILE", b"BAAD") or len(data) < 24:
             return True
-        suppress_fixup_warning = False
+        filter_inspector_warnings = False
         fixed = data
         if data[:4] == b"FILE":
             usa_offset, usa_size = struct.unpack_from("<HH", data, 4)
@@ -185,7 +190,7 @@ class MftRecordReader:
                 or usa_offset + usa_size * 2 > len(data)
                 or (usa_size - 1) * 512 > len(data)
             ):
-                raise OSError(
+                raise _InvalidRecord(
                     f"MFT record {record_number} has invalid USA bounds "
                     f"(offset {usa_offset}, count {usa_size}, size {len(data)})"
                 )
@@ -193,12 +198,12 @@ class MftRecordReader:
             update_sequence = data[usa_offset : usa_offset + 2]
             # The isolated parser normalizes bytes 28:32. An unusual USA marker
             # overlapping that field can change even if the original fixups match.
-            suppress_fixup_warning = usa_offset < 32 and usa_offset + 2 > 28
+            filter_inspector_warnings = usa_offset < 32 and usa_offset + 2 > 28
             replacements = data[usa_offset + 2 : usa_offset + usa_size * 2]
             for sector in range(usa_size - 1):
                 end = (sector + 1) * 512
                 if data[end - 2 : end] != update_sequence:
-                    suppress_fixup_warning = True
+                    filter_inspector_warnings = True
                 fixed[end - 2 : end] = replacements[sector * 2 : sector * 2 + 2]
 
         offset = struct.unpack_from("<H", fixed, 20)[0]
@@ -206,46 +211,45 @@ class MftRecordReader:
             attribute_type, length = struct.unpack_from("<II", fixed, offset)
             if attribute_type not in _ATTRIBUTE_TYPES:
                 # This includes the normal 0xFFFFFFFF end marker.
-                return suppress_fixup_warning
+                return filter_inspector_warnings
             if length == 0:
-                raise OSError(
+                raise _InvalidRecord(
                     f"MFT record {record_number} has zero attribute RecordLength "
                     f"at record offset {offset}"
                 )
+            if attribute_type == 0x20:
+                # The isolated record has no extension records of its own.
+                filter_inspector_warnings = True
             if (
                 attribute_type == 0x20
                 and offset + 24 <= len(fixed)
                 and fixed[offset + 8] == 0
             ):
-                # mft-rs reads resident content at the cursor left by its header
-                # parser, including an optional name, rather than data_offset.
-                content_size = struct.unpack_from("<I", fixed, offset + 16)[0]
-                name_size = fixed[offset + 9]
-                content_start = offset + 24
-                if name_size:
-                    name_offset = struct.unpack_from("<H", fixed, offset + 10)[0]
-                    content_start = offset + name_offset + name_size * 2
-                if content_start <= len(fixed):
-                    content_end = content_start + content_size
-                    if content_end > len(fixed):
-                        raise OSError(
-                            f"MFT record {record_number} has truncated AttributeList "
-                            f"content at record offset {offset}"
+                # mft 0.11 reads the resident value at its declared offset,
+                # including padding between the optional name and the data.
+                content_size, content_offset = struct.unpack_from(
+                    "<IH", fixed, offset + 16
+                )
+                entry = offset + content_offset
+                content_end = entry + content_size
+                if content_end > min(offset + length, len(fixed)):
+                    raise _InvalidRecord(
+                        f"MFT record {record_number} has truncated AttributeList "
+                        f"content at record offset {offset}"
+                    )
+                while entry + 26 <= content_end:
+                    entry_length = struct.unpack_from("<H", fixed, entry + 4)[0]
+                    if entry_length == 0:
+                        raise _InvalidRecord(
+                            f"MFT record {record_number} has zero AttributeList "
+                            f"entry RecordLength at record offset {entry}"
                         )
-                    entry = content_start
-                    while entry + 26 <= content_end:
-                        entry_length = struct.unpack_from("<H", fixed, entry + 4)[0]
-                        if entry_length == 0:
-                            raise OSError(
-                                f"MFT record {record_number} has zero AttributeList "
-                                f"entry RecordLength at record offset {entry}"
-                            )
-                        entry += entry_length
+                    entry += entry_length
             offset += length
-        return suppress_fixup_warning
+        return filter_inspector_warnings
 
     @staticmethod
-    def _isolated_entry(data, suppress_fixup_warning=True):
+    def _isolated_entry(data, filter_inspector_warnings=True):
         # The public object API exposes errors that entries_json() discards.
         # Give it just one record: parent references cannot recurse into other
         # records. Its stride is taken from this copy's header, so normalize it
@@ -253,13 +257,18 @@ class MftRecordReader:
         # original JSON serialization stay unchanged.
         isolated = bytearray(data)
         struct.pack_into("<I", isolated, 28, len(isolated))
-        with warnings.catch_warnings() if suppress_fixup_warning else nullcontext():
+        with warnings.catch_warnings() if filter_inspector_warnings else nullcontext():
             # The original native stream emits this warning with the actual
             # physical entry ID. Avoid a duplicate naming the isolated entry 0.
-            if suppress_fixup_warning:
+            if filter_inspector_warnings:
                 warnings.filterwarnings(
                     "ignore",
                     message=r"WARN  \[mft::entry\].*fixup bytes are not equal",
+                    category=UserWarning,
+                )
+                warnings.filterwarnings(
+                    "ignore",
+                    message=r"WARN  \[mft::mft\] Failed to read extension record .* of entry 0:",
                     category=UserWarning,
                 )
             parser = PyMftParser(io.BytesIO(isolated))
@@ -268,15 +277,20 @@ class MftRecordReader:
         return entry
 
     @staticmethod
-    def _attribute_errors(data, suppress_fixup_warning=True):
-        entry = MftRecordReader._isolated_entry(data, suppress_fixup_warning)
-        if isinstance(entry, Exception):
-            return []
-        return [
-            ("attributes", f"{type(attribute).__name__}: {attribute}")
-            for attribute in entry.attributes()
-            if isinstance(attribute, Exception)
-        ]
+    def _attribute_errors(data, filter_inspector_warnings=True):
+        entry = MftRecordReader._isolated_entry(data, filter_inspector_warnings)
+        errors = []
+        attributes = entry.attributes()
+        while True:
+            try:
+                attribute = next(attributes)
+                # Since 0.8, headers and their contents are parsed separately.
+                # JSON serialization omits attributes with unreadable content.
+                _ = attribute.attribute_content
+            except StopIteration:
+                return errors
+            except (OSError, RuntimeError) as error:
+                errors.append(("attributes", f"{type(error).__name__}: {error}"))
 
 
 def native_records(entries, reader=None):
@@ -289,10 +303,12 @@ def native_records(entries, reader=None):
             record = next(entries)
         except StopIteration:
             return
+        except (_InvalidRecord, RuntimeError) as error:
+            # The native iterator advances past the failing slot before
+            # raising. Keep that slot so JSON and CSV cannot drift apart.
+            record = OSError(str(error)) if isinstance(error, _InvalidRecord) else error
         if isinstance(record, Exception):
-            # Python read callbacks can return native error elements retaining
-            # their traceback. Those frames can keep thread-affine parsers alive
-            # until another thread runs GC. Diagnostics only need type/message.
+            # Do not retain callback frames or pass them to worker processes.
             record.__traceback__ = None
             record.__context__ = None
             record.__cause__ = None

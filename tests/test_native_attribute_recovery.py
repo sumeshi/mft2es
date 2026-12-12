@@ -54,10 +54,10 @@ def _append_attribute(record, attribute):
     return _seal(record)
 
 
-def _with_attribute_list(record, entry_length=0, *, named=False):
+def _with_attribute_list(record, entry_length=0, *, named=False, padding=0):
     payload = struct.pack("<IHBBQQH", 0x10, entry_length, 0, 26, 0, 0, 1)
     name = "x".encode("utf-16le") if named else b""
-    content_offset = 24 + len(name)
+    content_offset = 24 + len(name) + padding
     length = (content_offset + len(payload) + 7) // 8 * 8
     attribute = (
         struct.pack(
@@ -75,6 +75,7 @@ def _with_attribute_list(record, entry_length=0, *, named=False):
             0,
         )
         + name
+        + bytes(padding)
         + payload
     )
     return _append_attribute(record, attribute.ljust(length, b"\0"))
@@ -157,20 +158,28 @@ def test_native_failures_recover_records_and_report_partial_extraction(
             )
             for record in result["records"]
         ]
-        assert all("[Unknown]" in path for path in paths[: 3 * (4 if timeline else 1)])
-        assert all(
-            path.endswith("3.txt") for path in paths[3 * (4 if timeline else 1) :]
-        )
+        # mft 0.11 cuts the cycle at its lowest numbered directory.
+        expected_paths = [
+            r"[Orphaned]\1.txt\0.txt",
+            r"[Orphaned]\1.txt",
+            r"[Orphaned]\1.txt\2.txt",
+            "3.txt",
+        ]
+        assert paths == [
+            path for path in expected_paths for _ in range(4 if timeline else 1)
+        ]
     assert source.read_bytes() == payload
 
 
-@pytest.mark.parametrize("named", [False, True])
+@pytest.mark.parametrize("named,padding", [(False, 0), (True, 0), (True, 6)])
 @pytest.mark.parametrize("entry_length", [0, 26])
-def test_named_and_unnamed_attribute_lists_follow_native_content_cursor(
-    tmp_path, named, entry_length
+def test_attribute_lists_follow_resident_data_offset(
+    tmp_path, named, padding, entry_length
 ):
     source = tmp_path / "named-list-MFT"
-    payload = _with_attribute_list(_record(0, "list.txt"), entry_length, named=named)
+    payload = _with_attribute_list(
+        _record(0, "list.txt"), entry_length, named=named, padding=padding
+    )
     source.write_bytes(payload + _record(1, "last.txt"))
 
     result = _probe(source)
@@ -231,7 +240,7 @@ def test_changing_only_the_cyclic_parent_to_root_is_successful(tmp_path):
 
 
 @pytest.mark.parametrize("cyclic", [False, True])
-def test_long_parent_chain_checks_for_cycles_before_native_recursion(tmp_path, cyclic):
+def test_long_parent_chain_preserves_native_paths_and_reports_cycles(tmp_path, cyclic):
     source = tmp_path / "long-parent-chain-MFT"
     # Keep physical entry 5 outside the chain: native treats parent 5 as root.
     first, last = 10, 137
@@ -250,7 +259,7 @@ def test_long_parent_chain_checks_for_cycles_before_native_recursion(tmp_path, c
     paths = [record["path"] for record in result["records"]]
     if cyclic:
         assert any(error["stage"] == "path" for error in result["diagnostics"])
-        assert "[Unknown]" in paths[0]
+        assert paths[0] == r"[Orphaned]\10.txt\0.txt"
     else:
         expected = "/".join(
             [f"{number}.txt" for number in range(last, first - 1, -1)] + ["0.txt"]
@@ -260,7 +269,7 @@ def test_long_parent_chain_checks_for_cycles_before_native_recursion(tmp_path, c
     assert source.read_bytes() == payload
 
 
-def test_parent_prewalk_guards_nested_lists_before_isolated_native_parsing(tmp_path):
+def test_long_parent_chain_recovers_after_invalid_attribute_list(tmp_path):
     source = tmp_path / "long-chain-with-bad-list-MFT"
     first, last, damaged = 10, 137, 80
     records = [_parent_record(0, first)] + [bytes(1024)] * (first - 1)
