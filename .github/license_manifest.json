@@ -5,7 +5,7 @@
     "idna",
     "anyio",
     "typing-extensions",
-    "six",
+    "tzdata",
     "python-dateutil",
     "certifi",
     "elastic-transport",

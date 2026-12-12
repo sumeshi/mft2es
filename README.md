@@ -502,7 +502,7 @@ These libraries remain under their original licenses.
 ### Apache-2.0
 
 - [elasticsearch-py / elasticsearch](https://github.com/elastic/elasticsearch-py) — licensed under the Apache License 2.0.
-  - Bundled version: `elasticsearch==9.5.1`
+  - Bundled version: `elasticsearch==9.6.1`
   - License text: https://github.com/elastic/elasticsearch-py/blob/main/LICENSE
 
 ### MIT
