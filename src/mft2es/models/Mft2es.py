@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Generator, Iterable, List, Optional, Sequence, Union
 from itertools import islice, zip_longest
 
-import orjson
+import msgspec
 from mft import PyMftParser
 
 from .ExtractionUtils import PartialExtractionError  # noqa: F401 - public re-export
@@ -315,7 +315,7 @@ def _process_chunk(
             _record_pair_error(diagnostics, index, record_number, "parse", raw_record)
             continue
         try:
-            record = orjson.loads(raw_record)
+            record = msgspec.json.decode(raw_record)
             record_number = record.get("header", {}).get("record_number")
         except Exception as error:
             if isinstance(row, Exception):
@@ -362,6 +362,8 @@ def _process_chunk(
 
 
 def _record_pair_error(diagnostics, index, record_number, stage, error):
+    if isinstance(error, msgspec.DecodeError):
+        error = f"JSONDecodeError: {error}"
     diagnostic = {
         "record_index": index,
         "record_number": record_number,

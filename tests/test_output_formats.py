@@ -3,7 +3,7 @@ import json
 import os
 import stat
 
-import orjson
+import msgspec
 import pytest
 
 from mft2es.models.Mft2es import PartialExtractionError
@@ -31,9 +31,9 @@ def test_output_streams_before_next_chunk(tmp_path, monkeypatch, output_format, 
                 staged = list(tmp_path.glob(f".{output.name}.*.tmp"))
                 assert staged
                 expected = (
-                    orjson.dumps([first_record], option=orjson.OPT_INDENT_2)[:-2]
+                    msgspec.json.format(msgspec.json.encode([first_record]), indent=2)[:-2]
                     if output_format == "json"
-                    else orjson.dumps(first_record) + b"\n"
+                    else msgspec.json.encode(first_record) + b"\n"
                 )
                 assert staged[0].read_bytes() == expected
                 yield [{"name": "second"}]
@@ -94,10 +94,8 @@ def test_streamed_json_matches_complete_array_bytes(tmp_path, monkeypatch, chunk
     monkeypatch.setattr(module, "Mft2es", Parser)
     Mft2jsonPresenter(tmp_path / "input", output, is_quiet=True).export_json()
 
-    expected = orjson.dumps(
-        [record for chunk in chunks for record in chunk],
-        option=orjson.OPT_INDENT_2,
-    )
+    records = [record for chunk in chunks for record in chunk]
+    expected = msgspec.json.format(msgspec.json.encode(records), indent=2)
     assert output.read_bytes() == expected
     assert list(tmp_path.glob(f".{output.name}.*.tmp")) == []
 
@@ -119,7 +117,7 @@ def test_streamed_json_serialization_failure_preserves_existing_output(
         def gen_timeline_records(self, **kwargs):
             try:
                 yield [{"n": 1}]
-                yield [{"unsupported": {1, 2}}]
+                yield [{"unsupported": object()}]
                 pytest.fail("continued after serialization failed")
             finally:
                 closed.append("generator")
@@ -128,7 +126,7 @@ def test_streamed_json_serialization_failure_preserves_existing_output(
             closed.append("parser")
 
     monkeypatch.setattr(module, "Mft2es", Parser)
-    with pytest.raises(TypeError, match="not JSON serializable"):
+    with pytest.raises(TypeError, match="unsupported"):
         Mft2jsonPresenter(tmp_path / "input", output, is_quiet=True).export_json()
 
     assert output.read_bytes() == b"previous output"
@@ -167,7 +165,7 @@ def test_streamed_json_partial_extraction_publishes_only_nonempty_output(
         Mft2jsonPresenter(tmp_path / "input", output, is_quiet=True).export_json()
 
     expected = (
-        orjson.dumps([{"n": 1}], option=orjson.OPT_INDENT_2)
+        msgspec.json.format(msgspec.json.encode([{"n": 1}]), indent=2)
         if has_valid_record else b"previous output"
     )
     assert output.read_bytes() == expected

@@ -445,7 +445,7 @@ def test_native_non_utf8_path_is_json_safe_and_byte_identified(
 ):
     if os.name != "posix":
         pytest.skip("POSIX byte filenames are required")
-    import orjson
+    import msgspec
     from mft2es.models.ElasticsearchUtils import ElasticsearchUtils
 
     raw_directory = os.fsencode(tmp_path) + b"/input-\xff"
@@ -465,7 +465,7 @@ def test_native_non_utf8_path_is_json_safe_and_byte_identified(
             )
         else:
             assert record["log"]["file"]["path_bytes_hex"] == expected_bytes
-        assert orjson.dumps(record)
+        assert msgspec.json.encode(record)
     assert source.read_bytes() == payload
     literal = tmp_path / "input-\\udcff" / "MFT"
     literal.parent.mkdir()

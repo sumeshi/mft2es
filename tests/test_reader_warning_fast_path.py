@@ -8,7 +8,7 @@ import subprocess
 import sys
 import warnings
 
-import orjson
+import msgspec
 import pytest
 from mft import PyMftParser
 
@@ -23,7 +23,7 @@ def _read_json(source):
         parser = PyMftParser(reader)
         records = list(native_records(parser.entries_json(), reader))
     assert all(isinstance(record, str) for record in records)
-    return [orjson.loads(record) for record in records]
+    return [msgspec.json.decode(record) for record in records]
 
 
 @pytest.mark.parametrize("signature", [b"FILE", b"BAAD"])
@@ -261,6 +261,6 @@ def test_file_read_errors_are_fatal():
     stream = FailingStream(_record(0, "first") + _record(1, "second"))
     reader = MftRecordReader(stream)
     records = native_records(PyMftParser(reader).entries_json(), reader)
-    assert orjson.loads(next(records))["header"]["record_number"] == 0
+    assert msgspec.json.decode(next(records))["header"]["record_number"] == 0
     with pytest.raises(OSError, match="disk read failed"):
         next(records)

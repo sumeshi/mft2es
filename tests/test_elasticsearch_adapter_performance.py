@@ -4,7 +4,7 @@ from copy import deepcopy
 import importlib
 from unittest.mock import Mock
 
-import orjson
+import msgspec
 import pytest
 
 module = importlib.import_module("mft2es.models.ElasticsearchAdapter")
@@ -56,12 +56,12 @@ module = importlib.import_module("mft2es.models.ElasticsearchAdapter")
     ],
 )
 def test_no_conversion_keeps_source_without_copying(monkeypatch, record):
-    before = orjson.dumps(record)
+    before = msgspec.json.encode(record)
     copier = Mock(side_effect=AssertionError("unnecessary document copy"))
     monkeypatch.setattr(module, "deepcopy", copier)
 
     assert module.ElasticsearchAdapter(None).prepare_source(record) is record
-    assert orjson.dumps(record) == before
+    assert msgspec.json.encode(record) == before
     copier.assert_not_called()
 
 
@@ -113,7 +113,7 @@ def test_vcn_conversion_keeps_existing_types_and_values(timeline, value):
 
     source = module.ElasticsearchAdapter(None).prepare_source(record)
 
-    assert orjson.dumps(source) == orjson.dumps(expected)
+    assert msgspec.json.encode(source) == msgspec.json.encode(expected)
     assert record == before
     assert (source is record) is not converted
     if converted:

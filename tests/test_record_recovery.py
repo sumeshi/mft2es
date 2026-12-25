@@ -80,6 +80,8 @@ def test_failed_pair_does_not_discard_neighbors_or_shift_filenames(
     )
     assert diagnostics[0]["stage"] == stage
     assert diagnostics[0]["error"]
+    if failure == "invalid_json":
+        assert diagnostics[0]["error"].startswith("JSONDecodeError:")
 
 
 @pytest.mark.parametrize("stream", ["json", "csv"])

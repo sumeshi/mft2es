@@ -11,7 +11,7 @@
     "elastic-transport",
     "elasticsearch",
     "mft",
-    "orjson",
+    "msgspec",
     "tqdm",
     "urllib3"
   ],

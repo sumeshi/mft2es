@@ -4,7 +4,7 @@ from copy import deepcopy
 import importlib
 import ntpath
 
-import orjson
+import msgspec
 import pytest
 
 model = importlib.import_module("mft2es.models.Mft2es")
@@ -127,10 +127,13 @@ def test_preparation_preserves_documents_order_and_serialized_bytes(
     assert result == expected
     assert record == before
     assert len(result) == 16
-    for option in (0, orjson.OPT_INDENT_2, orjson.OPT_SORT_KEYS):
-        assert orjson.dumps(result, option=option) == orjson.dumps(
-            expected, option=option
-        )
+    encoded = msgspec.json.encode(result)
+    baseline = msgspec.json.encode(expected)
+    assert encoded == baseline
+    assert msgspec.json.format(encoded, indent=2) == msgspec.json.format(baseline, indent=2)
+    assert msgspec.json.encode(result, order="sorted") == msgspec.json.encode(
+        expected, order="sorted"
+    )
 
 
 @pytest.mark.parametrize("macb,timestamp_field", list(model.MACB_MAPPING.items()))
@@ -147,7 +150,7 @@ def test_single_record_helper_keeps_its_output_contract(macb, timestamp_field):
         "host01",
     )
 
-    assert orjson.dumps(result) == orjson.dumps(expected)
+    assert msgspec.json.encode(result) == msgspec.json.encode(expected)
 
 
 def test_attribute_helper_keeps_macb_order_and_missing_timestamps():
@@ -162,7 +165,7 @@ def test_attribute_helper_keeps_macb_order_and_missing_timestamps():
         record, attribute, "FileName", "a", "MFT"
     )
 
-    assert orjson.dumps(result) == orjson.dumps(expected)
+    assert msgspec.json.encode(result) == msgspec.json.encode(expected)
     assert all(document["@timestamp"] is None for document in result)
 
 
@@ -177,7 +180,7 @@ def test_each_event_retains_independent_output_containers():
     record = sample_record()
     before = deepcopy(record)
     documents = model.format_timeline_records(record, "C:\\a.txt", "MFT", "host01")
-    other_documents = orjson.dumps(documents[1:])
+    other_documents = msgspec.json.encode(documents[1:])
     first = documents[0]
     metadata = first["windows"]["mft"]
     containers = [
@@ -195,7 +198,7 @@ def test_each_event_retains_independent_output_containers():
     first["windows"]["changed"] = True
     first["log"]["changed"] = True
 
-    assert orjson.dumps(documents[1:]) == other_documents
+    assert msgspec.json.encode(documents[1:]) == other_documents
     assert record == before
 
 
