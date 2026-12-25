@@ -52,6 +52,7 @@ class Mft2jsonPresenter(object):
                 chunk_size=self.chunk_size,
                 timeline_mode=self.timeline_mode,
                 tags=self.tags,
+                stream=not self.multiprocess,
             )
             if parser.diagnostics:
                 raise PartialExtractionError(parser.diagnostics)

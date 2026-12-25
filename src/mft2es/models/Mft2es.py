@@ -267,8 +267,16 @@ def process_standard_by_chunk(
     *,
     mft_file_path: str = "",
 ) -> List[dict]:
-    return _process_chunk(
-        records, rows, mft_file_path, False, tags, diagnostics, record_offset
+    return list(
+        _iter_chunk(
+            records,
+            rows,
+            mft_file_path,
+            False,
+            tags,
+            record_offset,
+            diagnostics=diagnostics,
+        )
     )
 
 
@@ -280,26 +288,34 @@ def process_timeline_by_chunk(
     diagnostics: Optional[List[dict]] = None,
     record_offset: int = 0,
 ) -> List[dict]:
-    return _process_chunk(
-        records, rows, mft_file_path, True, tags, diagnostics, record_offset
+    return list(
+        _iter_chunk(
+            records,
+            rows,
+            mft_file_path,
+            True,
+            tags,
+            record_offset,
+            diagnostics=diagnostics,
+        )
     )
 
 
-def _process_chunk(
+def _iter_chunk(
     records,
     rows,
     mft_file_path,
     timeline_mode,
     tags,
-    diagnostics,
     record_offset,
     csv_columns=None,
+    *,
+    diagnostics,
 ):
     if len(records) != len(rows):
         raise RuntimeError("MFT JSON and CSV chunk lengths do not match")
     parsed_tags = parse_tags(tags)
     display_path, path_bytes_hex = _display_filesystem_path(mft_file_path)
-    output = []
     # The reader preserves failed slots as exceptions. Never filter either stream
     # independently: the paired item must be discarded from both streams.
     for index, (raw_record, row) in enumerate(zip(records, rows), record_offset):
@@ -357,8 +373,7 @@ def _process_chunk(
         except Exception as error:
             _record_pair_error(diagnostics, index, record_number, stage, error)
             continue
-        output.extend(converted)
-    return output
+        yield from converted
 
 
 def _record_pair_error(diagnostics, index, record_number, stage, error):
@@ -384,18 +399,8 @@ def _record_pair_error(diagnostics, index, record_number, stage, error):
 
 
 def _mp_worker(args):
-    json_chunk, csv_chunk, path, timeline_mode, tags, record_offset, columns = args
     diagnostics = []
-    records = _process_chunk(
-        json_chunk,
-        csv_chunk,
-        path,
-        timeline_mode,
-        tags,
-        diagnostics,
-        record_offset,
-        columns,
-    )
+    records = list(_iter_chunk(*args, diagnostics=diagnostics))
     return records, diagnostics
 
 
@@ -434,8 +439,7 @@ class Mft2es(SafeMultiprocessingMixin):
         if self._file_handle_csv is not None:
             self._file_handle_csv.close()
 
-    def _collect_result(self, result):
-        records, diagnostics = result
+    def _collect_diagnostics(self, diagnostics):
         for diagnostic in diagnostics:
             diagnostic = {"source_file": self._display_path, **diagnostic}
             self.diagnostics.append(diagnostic)
@@ -446,7 +450,13 @@ class Mft2es(SafeMultiprocessingMixin):
                 diagnostic["stage"],
                 diagnostic["error"],
             )
-        return records
+
+    def _stream_chunk(self, task):
+        diagnostics = []
+        try:
+            yield from _iter_chunk(*task, diagnostics=diagnostics)
+        finally:
+            self._collect_diagnostics(diagnostics)
 
     def _record_tasks(self, chunk_size, timeline_mode, tags):
         # mft emits the CSV header once. Carry its column positions to every
@@ -487,17 +497,26 @@ class Mft2es(SafeMultiprocessingMixin):
         chunk_size: int,
         timeline_mode: bool = True,
         tags: TagsInput = None,
+        *,
+        stream: bool = False,
     ) -> Generator:
+        """Yield lists unless a local writer requests lazy chunks.
+
+        Consume each lazy chunk before advancing to keep expanded timeline events
+        bounded to a single FILE record. Workers always return complete lists.
+        """
         validate_chunk_size(chunk_size)
         self.diagnostics = []
         tasks = self._record_tasks(chunk_size, timeline_mode, tags)
         if multiprocess:
             with self.process_results(_mp_worker, tasks) as results:
-                for result in results:
-                    yield self._collect_result(result)
+                for records, diagnostics in results:
+                    self._collect_diagnostics(diagnostics)
+                    yield records
         else:
             for task in tasks:
-                yield self._collect_result(_mp_worker(task))
+                records = self._stream_chunk(task)
+                yield records if stream else list(records)
         self._add_truncated_tail_diagnostic()
 
     def _add_truncated_tail_diagnostic(self):

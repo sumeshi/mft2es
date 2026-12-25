@@ -24,8 +24,13 @@ def test_output_streams_before_next_chunk(tmp_path, monkeypatch, output_format, 
             pass
 
         def gen_timeline_records(self, **kwargs):
-            assert kwargs == dict(multiprocess=False, chunk_size=1,
-                                  timeline_mode=True, tags=["host"])
+            assert kwargs == dict(
+                multiprocess=False,
+                chunk_size=1,
+                timeline_mode=True,
+                tags=["host"],
+                stream=True,
+            )
             try:
                 yield [first_record]
                 staged = list(tmp_path.glob(f".{output.name}.*.tmp"))

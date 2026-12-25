@@ -28,6 +28,66 @@ def csv_row(number):
 
 
 @pytest.mark.parametrize("timeline", [False, True])
+def test_json_writer_expands_one_file_record_at_a_time_within_native_chunks(
+    tmp_path, monkeypatch, timeline
+):
+    from mft2es.presenters.Mft2jsonPresenter import Mft2jsonPresenter
+
+    model = importlib.import_module("mft2es.models.Mft2es")
+    source = tmp_path / "MFT"
+    source.write_bytes(b"fixture")
+    read = []
+    converted = []
+
+    class Parser:
+        def __init__(self, stream):
+            pass
+
+        def entries_json(self):
+            for number in range(6):
+                read.append(number)
+                yield encoded_record(number)
+
+        def entries_csv(self):
+            for number in range(6):
+                yield csv_row(99 if number == 4 else number)
+
+    filename = model.filename_from_csv_blob
+
+    def observed_filename(row, number, columns):
+        converted.append(number)
+        return filename(row, number, columns)
+
+    def record_number(record):
+        if timeline:
+            return record["windows"]["mft"]["record"]["number"]
+        return record["header"]["record_number"]
+
+    monkeypatch.setattr(model, "PyMftParser", Parser)
+    monkeypatch.setattr(model, "filename_from_csv_blob", observed_filename)
+    presenter = Mft2jsonPresenter(source, "", chunk_size=3, timeline_mode=timeline)
+    chunks = presenter._chunks()
+    first = iter(next(chunks))
+    assert read == [0, 1, 2]
+    count = 4 if timeline else 1
+    for number in range(3):
+        for _ in range(count):
+            record = next(first)
+            assert converted == list(range(number + 1))
+            assert record_number(record) == number
+    assert list(first) == []
+    second = list(next(chunks))
+    assert read == [0, 1, 2, 3, 4, 5]
+    assert [record_number(record) for record in second] == [3] * count + [5] * count
+    with pytest.raises(model.PartialExtractionError) as caught:
+        next(chunks)
+    (diagnostic,) = caught.value.diagnostics
+    assert diagnostic["record_index"] == diagnostic["record_number"] == 4
+    assert diagnostic["stage"] == "csv"
+    assert diagnostic["source_file"] == str(source.resolve())
+
+
+@pytest.mark.parametrize("timeline", [False, True])
 @pytest.mark.parametrize(
     "failure,stage",
     [
