@@ -62,7 +62,7 @@ $ mft2es /mftfiles/ # The path is recursively expanded to all MFT and $MFT files
 --multiprocess, -m:
   Request multiprocessing even for small inputs (up to four workers).
 
---no-multiprocess:
+--no-multiprocess, -M:
   Disable worker processes, including automatic selection (same as -j 1).
   Cannot be combined with -m or a worker count above one.
 
@@ -164,7 +164,7 @@ This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
 
 ```bash
 mft2json '$MFT' -o events.json
-mft2json '$MFT' --no-multiprocess -o serial.json
+mft2json '$MFT' -M -o serial.json
 mft2json '$MFT' -j 4 -o parallel.json
 ```
 
@@ -173,8 +173,8 @@ parsing while keeping Elasticsearch requests in order. The worker count
 is capped by available CPUs and platform limits. Larger pools may increase
 memory use.
 
-The automatic thresholds are performance heuristics. Use `--no-multiprocess`
-or `-j 1` to bypass them when the environment cannot start worker processes.
+The automatic thresholds are performance heuristics. Use `-M` or `-j 1` to
+bypass them when the environment cannot start worker processes.
 These options control Python workers only. Native parsers may use threads.
 
 Parallel results stay in input order. If a worker exits
