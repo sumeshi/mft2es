@@ -33,7 +33,7 @@ mft2es("/path/to/your/$MFT")
 $ mft2es 'file1/$MFT' 'file2/$MFT' 'file3/$MFT'
 ```
 
-mft2es can recursively process all `MFT` and `$MFT` files under a specified directory:
+mft2es can recursively process all `mft`, `MFT` and `$MFT` files under a specified directory:
 
 ```bash
 $ tree .
@@ -44,7 +44,7 @@ mftfiles/
     └── subsubdirectory/
       └── $MFT
 
-$ mft2es /mftfiles/ # The path is recursively expanded to all MFT and $MFT files.
+$ mft2es /mftfiles/
 ```
 
 
@@ -60,15 +60,13 @@ $ mft2es /mftfiles/ # The path is recursively expanded to all MFT and $MFT files
   (default: False)
 
 --multiprocess, -m:
-  Request multiprocessing even for small inputs (up to four workers).
+  Enable multiprocessing with up to 4 workers.
 
 --no-multiprocess, -M:
-  Disable worker processes, including automatic selection (same as -j 1).
-  Cannot be combined with -m or a worker count above one.
+  Disable multiprocessing (same as -j 1).
 
 --workers N, -j N:
-  Set the maximum number of worker processes. Use 1 for serial processing.
-  This takes precedence over -m and requires a positive integer.
+  Use up to N workers. Overrides -m.
 
 --size:
   Number of records to process per chunk (default: 500)
@@ -146,39 +144,7 @@ $ mft2es '/path/to/your/$MFT' --tags "WORKSTATION-1,DOMAIN-ABC" --index=host-ana
 ```
 
 TLS verification is enabled by default. For a private CA, use
-`--ca-certs /path/to/ca.pem` on the command line or
-`ca_certs="/path/to/ca.pem"` in Python.
-
-If a Bulk response rejects individual documents with status 429, only those
-documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
-retries stop the import before the next chunk is sent, even within one input
-batch. Documents already indexed remain in Elasticsearch.
-
-### Choosing worker processes
-
-`mft2json` automatically uses up to four workers for
-a timeline export of an MFT file of at least 8 MiB at the default chunk size (500).
-Smaller inputs, standard mode and custom chunk sizes run serially by default.
-This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
-`multiprocess=False` default.
-
-```bash
-mft2json '$MFT' -o events.json
-mft2json '$MFT' -M -o serial.json
-mft2json '$MFT' -j 4 -o parallel.json
-```
-
-`mft2es` uses serial parsing by default. Pass `-m` or `-j N` to parallelize
-parsing while keeping Elasticsearch requests in order. The worker count
-is capped by available CPUs and platform limits. Larger pools may increase
-memory use.
-
-The automatic thresholds are performance heuristics. Use `-M` or `-j 1` to
-bypass them when the environment cannot start worker processes.
-These options control Python workers only. Native parsers may use threads.
-
-Parallel results stay in input order. If a worker exits
-unexpectedly, the command fails and preserves any previous JSON output.
+`--ca-certs /path/to/ca.pem`.
 
 
 ## Appendix
@@ -191,8 +157,10 @@ unexpectedly, the command fails and preserves any previous JSON output.
 $ mft2json '/path/to/your/$MFT' -o /path/to/output/target.json
 ```
 
+In timeline mode with the default chunk size (500), `mft2json` automatically
+uses up to 4 workers for files of at least 8 MiB.
+
 Use `--format jsonl` (or `ndjson`) to write one record per line.
-The default output extension is `.jsonl`:
 
 ```bash
 $ mft2json '/path/to/your/$MFT' --format jsonl
@@ -213,13 +181,6 @@ result: list[dict] = mft2json("/path/to/your/$MFT")
 ```
 
 
-The first record sets the byte stride for the entire MFT. An invalid size,
-a conflicting record boundary or a size inconsistent with the update sequence
-array (USA) count stops extraction before any output is replaced. Incomplete
-USA coverage in a later record and missing extension records cause partial
-extraction. Other readable records are preserved. A mismatched fixup marker
-alone does not discard a record.
-
 ### Timeline Analysis
 
 mft2es creates MACB (Modified, Accessed, Changed, Birth) timeline records by default.
@@ -229,30 +190,13 @@ $ mft2es '/path/to/your/$MFT' --timeline --index=mft-timeline
 ```
 
 
-### Upgrading from mft 0.7 to 0.11
-
-The parser now preserves 100 ns timestamp precision and uses Windows path
-separators on every platform. Unresolved paths can start with `[Orphaned]`.
-Standard mode also reports corrected logical and physical file sizes and
-structured values for attributes such as `SecurityDescriptor`.
-
-Both modes now include the resolved input path in `log.file.path`. Identical
-entries from two different input paths get different Elasticsearch document
-IDs. Keep the input path and tags stable for repeat imports. When updating
-an existing collection, use a fresh index to avoid duplicate events and
-mapping conflicts with older output.
-
 ## Output Format Examples
 
 ### Standard Mode
 
 Attributes are grouped by type in arrays, including singletons.
 The top-level `path` is the representative path inside NTFS. Each FileName
-attribute retains its own name and parent reference. For input paths with
-undecodable bytes, Standard mode preserves the original bytes as hex in
-`log.file.path_bytes_hex`.
-Update readers and Elasticsearch queries from `attributes.FileName.data.path`
-to `path` (`path.keyword` for exact matches with the default mapping).
+attribute retains its own name and parent reference.
 
 ```json
 [
