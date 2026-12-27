@@ -477,6 +477,15 @@ Timeline `event.type`: M → `modify`, A → `access`, C → `change`, B → `cr
 ```
 
 
+## Performance Evaluation
+
+`mft2es` indexed 126,280 timeline records from one 12.8 MiB `$MFT` file
+in 15.74 seconds (median of 5 runs, each with a new index).
+
+- Debian 13, Python 3.11.18, AMD EPYC 9V74 (4-core CPU quota)
+- Elasticsearch 9.0.2 in a local Docker container (2 CPUs, 2 GiB RAM)
+
+
 ## Installation
 
 ### From PyPI
