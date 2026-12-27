@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys
 
-from mft2es.models.MultiprocessingUtils import multiprocessing_message
+from mft2es.models.MultiprocessingUtils import cli_workers, multiprocessing_message
 from mft2es.views.BaseView import BaseView
 from mft2es.presenters.Mft2jsonPresenter import Mft2jsonPresenter
 
@@ -15,6 +15,10 @@ class Mft2jsonView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
+        self.parser.description = (
+            "Automatically use up to 4 workers for timeline exports of at least 8 MiB of input"
+            " at the default chunk size (500). Use -j 1 for serial output."
+        )
         self._define_json_options()
         self.parser.add_argument(
             "mft_file", type=str, help="Input MFT file."
@@ -32,8 +36,16 @@ class Mft2jsonView(BaseView):
         try:
             self.log(f"Converting {self.args.mft_file}.", self.args.quiet)
 
-            if self.args.multiprocess:
-                self.log(multiprocessing_message(), self.args.quiet)
+            large_export = (
+                self.args.timeline
+                and self.args.size == self.parser.get_default("size")
+                and mft_path.stat().st_size >= 8 * 1024 * 1024
+            )
+            workers = cli_workers(
+                self.args.workers, self.args.multiprocess, auto=large_export
+            )
+            if workers > 1:
+                self.log(multiprocessing_message(workers), self.args.quiet)
 
             if self.args.timeline:
                 self.log("Timeline analysis mode enabled", self.args.quiet)
@@ -42,7 +54,7 @@ class Mft2jsonView(BaseView):
                 input_path=self.args.mft_file,
                 output_path=self.args.output_file,
                 is_quiet=self.args.quiet,
-                multiprocess=self.args.multiprocess,
+                workers=workers,
                 chunk_size=self.args.size,
                 timeline_mode=self.args.timeline,
                 tags=self.args.tags,

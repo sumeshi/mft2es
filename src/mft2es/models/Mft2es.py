@@ -4,6 +4,7 @@ import csv
 import io
 import logging
 import os
+from functools import partial
 from pathlib import Path
 from typing import Generator, Iterable, List, Optional, Sequence, Union
 from itertools import islice, zip_longest
@@ -398,10 +399,10 @@ def _record_pair_error(diagnostics, index, record_number, stage, error):
         )
 
 
-def _mp_worker(args):
+def _mp_worker(args, *, collect=None):
     diagnostics = []
-    records = list(_iter_chunk(*args, diagnostics=diagnostics))
-    return records, diagnostics
+    records = _iter_chunk(*args, diagnostics=diagnostics)
+    return (list(records) if collect is None else collect(records)), diagnostics
 
 
 class Mft2es(SafeMultiprocessingMixin):
@@ -499,17 +500,21 @@ class Mft2es(SafeMultiprocessingMixin):
         tags: TagsInput = None,
         *,
         stream: bool = False,
+        worker_collect=None,
     ) -> Generator:
         """Yield lists unless a local writer requests lazy chunks.
 
         Consume each lazy chunk before advancing to keep expanded timeline events
-        bounded to a single FILE record. Workers always return complete lists.
+        bounded to a single FILE record. Workers can collect directly into bytes.
         """
         validate_chunk_size(chunk_size)
         self.diagnostics = []
         tasks = self._record_tasks(chunk_size, timeline_mode, tags)
         if multiprocess:
-            with self.process_results(_mp_worker, tasks) as results:
+            worker = _mp_worker
+            if worker_collect is not None:
+                worker = partial(_mp_worker, collect=worker_collect)
+            with self.process_results(worker, tasks) as results:
                 for records, diagnostics in results:
                     self._collect_diagnostics(diagnostics)
                     yield records

@@ -5,9 +5,23 @@ from pathlib import Path
 
 from mft2es.__about__ import __version__
 from mft2es.models.Mft2es import Mft2es, PartialExtractionError, validate_chunk_size
-from mft2es.presenters.Mft2esPresenter import Mft2esPresenter
+from . import presenters as presenters
 
 __all__ = ["__version__", "mft2es", "mft2json", "PartialExtractionError"]
+
+
+def __getattr__(name: str):
+    """Load the Elasticsearch client only for indexing or explicit access."""
+    if name == "Mft2esPresenter":
+        from .presenters.Mft2esPresenter import Mft2esPresenter
+
+        globals()[name] = Mft2esPresenter
+        return Mft2esPresenter
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | {"Mft2esPresenter"})
 
 
 def mft2es(
@@ -71,6 +85,8 @@ def mft2es(
         ca_certs (str, optional):
             Path to a CA certificate bundle for TLS verification.
     """
+
+    from . import Mft2esPresenter
 
     Mft2esPresenter(
         input_path=Path(input_path),

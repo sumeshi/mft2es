@@ -5,7 +5,7 @@ from pathlib import Path
 import stat
 import sys
 
-from mft2es.models.MultiprocessingUtils import multiprocessing_message
+from mft2es.models.MultiprocessingUtils import cli_workers, multiprocessing_message
 from mft2es.views.BaseView import BaseView
 from mft2es.models.Mft2es import PartialExtractionError
 from mft2es.presenters.Mft2esPresenter import Mft2esPresenter
@@ -20,6 +20,10 @@ class Mft2esView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
+        self.parser.description = (
+            "Parse serially by default. Use -m or -j N to parallelize parsing, "
+            "keeping Elasticsearch requests in order."
+        )
         self._define_elasticsearch_options("mft2es")
         self.parser.add_argument(
             "mft_files",
@@ -107,8 +111,9 @@ class Mft2esView(BaseView):
     def run(self):
         mft_files, had_invalid_input = self.__list_mft_files(self.args.mft_files)
 
-        if self.args.multiprocess:
-            self.log(multiprocessing_message(), self.args.quiet)
+        workers = cli_workers(self.args.workers, self.args.multiprocess)
+        if workers > 1:
+            self.log(multiprocessing_message(workers), self.args.quiet)
 
         if self.args.timeline:
             self.log("Timeline analysis mode enabled", self.args.quiet)
@@ -125,7 +130,7 @@ class Mft2esView(BaseView):
                     input_path=mft_file,
                     **self._elasticsearch_options(),
                     is_quiet=self.args.quiet,
-                    multiprocess=self.args.multiprocess,
+                    workers=workers,
                     chunk_size=int(self.args.size),
                     logger=self.log,
                     timeline_mode=self.args.timeline,

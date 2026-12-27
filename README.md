@@ -60,8 +60,11 @@ $ mft2es /mftfiles/ # The path is recursively expanded to all MFT and $MFT files
   (default: False)
 
 --multiprocess, -m:
-  Enable multiprocessing for faster processing.
-  (default: False)
+  Request multiprocessing even for small inputs (up to four workers).
+
+--workers N, -j N:
+  Set the maximum number of worker processes. Use 1 for serial processing.
+  This takes precedence over -m and requires a positive integer.
 
 --size:
   Number of records to process per chunk (default: 500)
@@ -147,7 +150,26 @@ documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
 retries stop the import before the next chunk is sent, even within one input
 batch. Documents already indexed remain in Elasticsearch.
 
-With `--multiprocess`, results stay in input order. If a worker exits
+### Choosing worker processes
+
+`mft2json` automatically uses up to four workers for
+a timeline export of an MFT file of at least 8 MiB at the default chunk size (500).
+Smaller inputs, standard mode and custom chunk sizes run serially by default.
+This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
+`multiprocess=False` default.
+
+```bash
+mft2json '$MFT' -o events.json
+mft2json '$MFT' -j 1 -o serial.json
+mft2json '$MFT' -j 4 -o parallel.json
+```
+
+`mft2es` uses serial parsing by default. Pass `-m` or `-j N` to parallelize
+parsing while keeping Elasticsearch requests in order. The worker count
+is capped by available CPUs and platform limits. Larger pools may increase
+memory use.
+
+Parallel results stay in input order. If a worker exits
 unexpectedly, the command fails and preserves any previous JSON output.
 
 

@@ -31,6 +31,7 @@ class Mft2esPresenter(object):
         tags: Optional[Union[str, List[str]]] = None,
         verify_certs: bool = True,
         ca_certs: str | None = None,
+        workers: int | None = None,
     ):
         validate_chunk_size(chunk_size)
         self.input_path = input_path
@@ -42,7 +43,8 @@ class Mft2esPresenter(object):
         self.login = login
         self.pwd = pwd
         self.is_quiet = is_quiet
-        self.multiprocess = multiprocess
+        self.workers = workers
+        self.multiprocess = multiprocess if workers is None else workers > 1
         self.chunk_size = chunk_size
         self.logger = logger
         self.timeline_mode = timeline_mode
@@ -53,6 +55,7 @@ class Mft2esPresenter(object):
     def mft2es(self):
         try:
             mft2es_instance = Mft2es(self.input_path)
+            mft2es_instance.worker_cap = self.workers
         except Exception as error:
             raise InputProcessingError(
                 f"Failed to process MFT input {self.input_path}: {error}"
